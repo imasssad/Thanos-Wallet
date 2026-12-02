@@ -6463,21 +6463,40 @@ function SwapScreen({ goBack, initialFrom }: { goBack: () => void; initialFrom?:
     }
     let cancelled = false;
     const t = setTimeout(async () => {
+      // Each provider is asked only when the server says this build may use
+      // it. An unreachable server leaves Ignite off, never on.
+      const [{ refreshSwapProviders }, { byLargestAmount }, msgs] = await Promise.all([
+        import('./lib/swap-providers'),
+        import('./lib/swaps/amount'),
+        import('./lib/swaps/messages'),
+      ]);
+      const providers = await refreshSwapProviders();
+      if (cancelled) return;
       const [mux, ign] = await Promise.allSettled([
-        import('./lib/multx').then(m => m.getQuote(from, to, v)),
-        import('./lib/ignite').then(m => m.getQuote(from, to, v)),
+        providers.multx
+          ? import('./lib/multx').then(m => m.getQuote(from, to, v))
+          : Promise.reject(new Error('MultX is switched off')),
+        providers.ignite
+          ? import('./lib/ignite').then(m => m.getQuote(from, to, v))
+          : Promise.reject(new Error('Ignite is switched off')),
       ]);
       if (cancelled) return;
       const cands: Array<{ provider: 'multx' | 'ignite'; q: QuoteShape }> = [];
       if (mux.status === 'fulfilled') cands.push({ provider: 'multx',  q: mux.value });
       if (ign.status === 'fulfilled') cands.push({ provider: 'ignite', q: ign.value });
+      const outcomes = [
+        { enabled: providers.multx,  label: 'Bridge', result: mux },
+        { enabled: providers.ignite, label: 'DEX',    result: ign },
+      ];
       if (cands.length === 0) {
         setQuote(null); setProvider(null);
-        setErr('Bridge + DEX unavailable — try again shortly');
+        setErr(msgs.describeQuoteFailure(...outcomes));
         return;
       }
-      cands.sort((a, b) => Number(b.q.toAmount) - Number(a.q.toAmount));
-      setQuote(cands[0].q); setProvider(cands[0].provider); setErr(null);
+      // Exact comparison: decimal strings, not doubles.
+      cands.sort(byLargestAmount((c) => c.q.toAmount));
+      setQuote(cands[0].q); setProvider(cands[0].provider);
+      setErr(msgs.describePartialFailure(...outcomes));
     }, 400);
     return () => { cancelled = true; clearTimeout(t); };
   }, [from, to, amt]);

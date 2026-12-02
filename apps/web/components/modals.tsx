@@ -2,7 +2,10 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   humanSendError, lithicCoinId, lithicCoinLabel, lithicTokenForCoinId, sendableLithicTokens,
+  byLargestAmount,
 } from '@thanos/sdk-core';
+import { refreshSwapProviders } from '../lib/swap-providers';
+import { describeQuoteFailure, describePartialFailure } from '../lib/swap-errors';
 import { useLithicTokens } from '../lib/native-lax';
 
 /** Kill switch for Lithic sends (default on). Read once: it is a build
@@ -2359,9 +2362,13 @@ export function SwapModal({ onClose, initialFrom, fullScreen }: {
     }
     let cancelled = false;
     const t = setTimeout(async () => {
+      // Ignite is asked only when the server says this build may use it.
+      // Unreachable server keeps it off (DEFAULT_SWAP_PROVIDER_FLAGS).
+      const providers = await refreshSwapProviders();
+      if (cancelled) return;
       const [multxRes, igniteRes] = await Promise.allSettled([
-        multxGetQuote(from, to, trimmed),
-        igniteGetQuote(from, to, trimmed),
+        providers.multx  ? multxGetQuote(from, to, trimmed)  : Promise.reject(new MultXUnavailable('MultX is switched off')),
+        providers.ignite ? igniteGetQuote(from, to, trimmed) : Promise.reject(new IgniteUnavailable('Ignite is switched off')),
       ]);
       if (cancelled) return;
 
@@ -2370,25 +2377,32 @@ export function SwapModal({ onClose, initialFrom, fullScreen }: {
       if (igniteRes.status === 'fulfilled') candidates.push({ provider: 'ignite', quote: igniteRes.value });
 
       if (candidates.length === 0) {
-        // Both routes down — fall back to the indicative price-table rate.
+        // Nothing quoted — fall back to the indicative price-table rate, and
+        // say so. Silence here used to make a broken provider look like a
+        // price decision.
         setQuote(null); setProvider(null);
-        const bridgeDown = multxRes.status === 'rejected' && multxRes.reason instanceof MultXUnavailable;
-        const dexDown    = igniteRes.status === 'rejected' && igniteRes.reason instanceof IgniteUnavailable;
+        const bridgeDown = multxRes.status === 'rejected' && providers.multx;
+        const dexDown    = igniteRes.status === 'rejected' && providers.ignite;
         setBridgeOffline(bridgeDown && dexDown);
-        setQuoteError(
-          bridgeDown && dexDown ? 'Bridge + DEX offline — showing indicative rate'
-          : (multxRes.status === 'rejected' ? (multxRes.reason as Error)?.message : null)
-            ?? 'Quote failed',
-        );
+        setQuoteError(describeQuoteFailure(
+          { enabled: providers.multx,  result: multxRes,  label: 'Bridge' },
+          { enabled: providers.ignite, result: igniteRes, label: 'DEX' },
+        ));
         return;
       }
 
-      // Pick the route with the highest output amount.
-      candidates.sort((a, b) => Number(b.quote.toAmount) - Number(a.quote.toAmount));
+      // Pick the route with the highest output, compared exactly — these are
+      // decimal strings and Number() cannot hold 18 places.
+      candidates.sort(byLargestAmount((c) => c.quote.toAmount));
       const best = candidates[0];
       setQuote(best.quote);
       setProvider(best.provider);
-      setQuoteError(null);
+      // A provider that was asked and failed is reported even when the other
+      // one answered: the user is being shown one route, not the better of two.
+      setQuoteError(describePartialFailure(
+        { enabled: providers.multx,  result: multxRes,  label: 'Bridge' },
+        { enabled: providers.ignite, result: igniteRes, label: 'DEX' },
+      ));
       setBridgeOffline(false);
     }, 400);
     return () => { cancelled = true; clearTimeout(t); };

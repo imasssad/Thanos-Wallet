@@ -405,9 +405,38 @@ export class LiveIgniteClient implements IgniteClient {
   }
 }
 
+
+/* ─── Disabled ────────────────────────────────────────────────────────── */
+
+/** Thrown by every method of {@link DisabledIgniteClient}. Distinct from
+ *  `IgniteUnavailable` (the service failed) because this is a decision, not
+ *  an outage, and the UI should not describe it as one. */
+export class IgniteDisabled extends Error {
+  constructor(message = 'The Ignite provider is switched off for this build') {
+    super(message);
+    this.name = 'IgniteDisabled';
+  }
+}
+
+/**
+ * The Ignite client used when the provider is switched off — which is the
+ * default. Every call fails immediately and identically, so nothing can
+ * reach the network by a path someone forgot to gate.
+ *
+ * Why off by default: the published Ignite API has no quote, swap or status
+ * endpoint, so the client in this repo cannot work until it is rebuilt
+ * against the real contract (docs/IGNITE-API-REVIEW.md).
+ */
+export class DisabledIgniteClient implements IgniteClient {
+  async quote(): Promise<SwapQuote> { throw new IgniteDisabled(); }
+  async execute(): Promise<SwapExecutionResult> { throw new IgniteDisabled(); }
+  async getStatus(): Promise<BridgeStatus> { throw new IgniteDisabled(); }
+  async isHealthy(): Promise<boolean> { return false; }
+}
+
 /* ─── Factory ─────────────────────────────────────────────────────────── */
 
-export type IgniteClientKind = 'mock' | 'live';
+export type IgniteClientKind = 'disabled' | 'mock' | 'live';
 
 export interface CreateIgniteClientConfig {
   kind?:      IgniteClientKind;
@@ -418,12 +447,16 @@ export interface CreateIgniteClientConfig {
 }
 
 /**
- * Choose an Ignite client implementation. Defaults to `mock` so a
- * misconfigured deployment falls back to safe canned data rather than
- * pointing at the half-built live endpoints. To go live in production,
- * pass `{ kind: 'live' }` *after* the spec is confirmed.
+ * Choose an Ignite client implementation.
+ *
+ * Defaults to `disabled`. The live client is written against endpoints the
+ * published API does not have, and the mock returns plausible numbers that
+ * are not quotes anyone can execute — neither belongs in a user's hands by
+ * default. `mock` stays available for tests and UI development; `live` is
+ * for when the client has been rebuilt against the real contract.
  */
 export function createIgniteClient(config: CreateIgniteClientConfig = {}): IgniteClient {
   if (config.kind === 'live') return new LiveIgniteClient(config.live);
-  return new MockIgniteClient(config.mock);
+  if (config.kind === 'mock') return new MockIgniteClient(config.mock);
+  return new DisabledIgniteClient();
 }

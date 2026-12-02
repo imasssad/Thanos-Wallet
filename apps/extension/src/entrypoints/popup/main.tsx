@@ -36,6 +36,8 @@ import {
   usePortfolio, PortfolioContext, usePortfolioCtx, formatUsd, type DisplayTx,
 } from './portfolio';
 import { WalletSeedContext, useWalletSeed, resolveRecipient, sendAsset } from './send';
+import { byLargestAmount, describeQuoteFailure, describePartialFailure } from '@thanos/sdk-core';
+import { refreshSwapProviders } from '../../lib/swap-providers';
 import { quantt, quanttSignIn, quanttBindWithdrawalAddress, forgetQuanttSession } from './quantt';
 import {
   loadCustomAssets, customChains, customTokens, allEvmChains,
@@ -4947,21 +4949,38 @@ function SwapModal({ onClose, initialFrom }: { onClose: () => void; initialFrom?
     }
     let cancelled = false;
     const t = setTimeout(async () => {
+      // Each provider is asked only when the server says this build may use
+      // it. An unreachable server leaves Ignite off, never on.
+      const providers = await refreshSwapProviders();
+      if (cancelled) return;
       const [mux, ign] = await Promise.allSettled([
-        import('../../lib/multx').then(m => m.getQuote(from, to, v)),
-        import('../../lib/ignite').then(m => m.getQuote(from, to, v)),
+        providers.multx
+          ? import('../../lib/multx').then(m => m.getQuote(from, to, v))
+          : Promise.reject(new Error('MultX is switched off')),
+        providers.ignite
+          ? import('../../lib/ignite').then(m => m.getQuote(from, to, v))
+          : Promise.reject(new Error('Ignite is switched off')),
       ]);
       if (cancelled) return;
       const cands: Array<{ provider: 'multx' | 'ignite'; q: QuoteShape }> = [];
       if (mux.status === 'fulfilled') cands.push({ provider: 'multx',  q: mux.value });
       if (ign.status === 'fulfilled') cands.push({ provider: 'ignite', q: ign.value });
+      const outcomes = [
+        { enabled: providers.multx,  label: 'Bridge', result: mux },
+        { enabled: providers.ignite, label: 'DEX',    result: ign },
+      ];
       if (cands.length === 0) {
         setQuote(null); setProvider(null);
-        setErr('Bridge + DEX unavailable — try again shortly');
+        // Say which provider failed and why, rather than one flat line that
+        // hid a broken integration behind "try again shortly".
+        setErr(describeQuoteFailure(...outcomes));
         return;
       }
-      cands.sort((a, b) => Number(b.q.toAmount) - Number(a.q.toAmount));
-      setQuote(cands[0].q); setProvider(cands[0].provider); setErr(null);
+      // Exact comparison: these are decimal strings, and Number() cannot
+      // hold 18 places.
+      cands.sort(byLargestAmount((c) => c.q.toAmount));
+      setQuote(cands[0].q); setProvider(cands[0].provider);
+      setErr(describePartialFailure(...outcomes));
     }, 400);
     return () => { cancelled = true; clearTimeout(t); };
   }, [from, to, amt]);

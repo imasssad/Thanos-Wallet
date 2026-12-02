@@ -99,6 +99,39 @@ export function createApp(): express.Express {
     });
   });
 
+  /** Which swap providers the wallet may use.
+   *
+   *  Driven by env vars on the VPS, so a provider can be turned off without
+   *  shipping four clients:
+   *    SWAP_PROVIDER_IGNITE=on   enables Ignite  (default OFF)
+   *    SWAP_PROVIDER_MULTX=off   disables MultX  (default ON)
+   *
+   *  Ignite is off by default because the published Ignite API has no quote,
+   *  swap or status endpoint — the integration in this repo was written
+   *  against a shape that does not exist (docs/IGNITE-API-REVIEW.md). It
+   *  stays off until it is rebuilt against the real contract.
+   *
+   *  Unauthenticated: it is a product switch, not user data. Cached briefly
+   *  so a wallet open does not turn into a request per screen, but short
+   *  enough that turning a provider off takes effect in about a minute.
+   */
+  app.get('/swap-providers', (_req, res) => {
+    const on = (value: string | undefined, fallback: boolean): boolean => {
+      if (value === undefined) return fallback;
+      const v = value.trim().toLowerCase();
+      if (['1', 'on', 'true', 'yes'].includes(v)) return true;
+      if (['0', 'off', 'false', 'no'].includes(v)) return false;
+      return fallback;      // an unreadable value is not an instruction
+    };
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json({
+      providers: {
+        multx:  on(process.env.SWAP_PROVIDER_MULTX, true),
+        ignite: on(process.env.SWAP_PROVIDER_IGNITE, false),
+      },
+    });
+  });
+
   app.get('/health', async (_req, res) => {
     const [db, cache] = await Promise.all([
       checkDbConnection(),

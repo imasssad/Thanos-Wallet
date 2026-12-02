@@ -44,15 +44,26 @@ export class WalletEngine {
   readonly solana = new SolanaClient();
   readonly simulator = new TransactionSimulator(this.evm, this.lithic);
   readonly multx = new MultXClient();
-  /** Same-chain DEX. Defaults to live (https://ignite.trade) — any
-   *  parse/network failure throws IgniteUnavailable, which the SwapModal
-   *  catches and falls back to MultX, so a half-matched API spec degrades
-   *  gracefully rather than blowing up. Force the mock client (e.g. in
-   *  CI or local dev with no network) by setting THANOS_IGNITE=mock. */
+  /**
+   * Same-chain DEX. **Disabled by default**: every call throws
+   * `IgniteDisabled`.
+   *
+   * The client in this repo calls `/api/quote`, `/api/swap` and
+   * `/api/status/:id`, none of which exist in the published Ignite API —
+   * it is an order-book exchange with no quote endpoint at all
+   * (docs/IGNITE-API-REVIEW.md). Until the client is rebuilt against the
+   * real contract, enabling it would only produce failures that the Swap
+   * screens then have to explain.
+   *
+   * `THANOS_IGNITE=mock` gives canned quotes for tests and UI work;
+   * `THANOS_IGNITE=live` opts a deployment into the unported client
+   * deliberately. In the apps the same decision is made per request by the
+   * server flag (`/swap-providers`), so it can be changed without a release.
+   */
   readonly ignite: IgniteClient = createIgniteClient({
-    kind: (typeof process !== 'undefined' && process.env?.THANOS_IGNITE === 'mock')
-      ? 'mock'
-      : 'live',
+    kind: (typeof process !== 'undefined' && process.env?.THANOS_IGNITE === 'mock') ? 'mock'
+      : (typeof process !== 'undefined' && process.env?.THANOS_IGNITE === 'live') ? 'live'
+      : 'disabled',
     live: {
       baseUrl: (typeof process !== 'undefined' &&
         (process.env?.IGNITE_API_URL || process.env?.NEXT_PUBLIC_IGNITE_API_URL)) || undefined,
