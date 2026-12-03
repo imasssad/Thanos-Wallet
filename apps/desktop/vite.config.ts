@@ -67,6 +67,13 @@ export default defineConfig({
     topLevelAwait(),
   ],
   build: {
+    // Stated explicitly for vite-plugin-top-level-await: it reads
+    // build.target and, when unset, falls back to Vite 5's old default
+    // (chrome87 / es2020), which its esbuild pass can't lower modern
+    // dependencies to under Vite 8. This is Vite 8's own default list;
+    // Electron 45 (Chromium 140) is well past it.
+    target: ['chrome111', 'edge111', 'firefox114', 'safari16.4'],
+
     // tsc -p tsconfig.main.json runs FIRST and writes dist/index.js (the
     // Electron main-process entry). Vite would otherwise wipe dist/ before
     // building the renderer and the packaged app would have no main entry.

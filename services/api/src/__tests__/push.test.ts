@@ -126,7 +126,13 @@ describe('push registration proof of ownership (THN-R1 M-01)', () => {
 
   it('refuses a tampered nonce token', async () => {
     const { nonceToken, signature } = await nonceAndSignature();
-    const tampered = nonceToken.slice(0, -2) + (nonceToken.endsWith('0') ? '1' : '0') + nonceToken.slice(-1);
+    // Flip one hex digit of the MAC to a DIFFERENT digit. (This used to write
+    // '0' — or '1' when the token ended in '0' — over the second-to-last
+    // character, which was a no-op whenever that digit already matched: ~1 run
+    // in 16 sent the genuine token, got a correct 201, and failed CI.)
+    const i = nonceToken.length - 2;
+    const tampered = nonceToken.slice(0, i) + (nonceToken[i] === '0' ? '1' : '0') + nonceToken.slice(i + 1);
+    expect(tampered).not.toBe(nonceToken);
     const res = await request(app).post('/push/register').send({ token: EXPO_TOKEN, address, nonceToken: tampered, signature });
     expect(res.status).toBe(401);
     expect(dbQuery).not.toHaveBeenCalled();
