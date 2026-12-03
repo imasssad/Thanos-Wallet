@@ -14,12 +14,15 @@
 #   1 — at least one critical endpoint is red (any RPC primary AND its
 #       fallback both down, or thanos.fi/api/health unreachable)
 #   2 — non-critical red items found, but critical paths are healthy
+#       (with --soft: 0, plus a warning — see below)
 #
 # Usage:
 #   bash ops/link-probe.sh                # full table
 #   bash ops/link-probe.sh --short        # only red rows
 #   bash ops/link-probe.sh --json         # machine-readable for monitoring
 #   bash ops/link-probe.sh --category prod   # filter to one category
+#   bash ops/link-probe.sh --soft         # CI: a non-critical red exits 0 with a
+#                                         # warning; a critical group down still exits 1
 #
 # Categories: prod, litho, rpc, svc, cdn, doc
 
@@ -27,11 +30,13 @@ set -uo pipefail
 
 MODE="full"
 CAT_FILTER=""
+SOFT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --short)    MODE="short"; shift ;;
     --json)     MODE="json";  shift ;;
     --category) CAT_FILTER="$2"; shift 2 ;;
+    --soft)     SOFT=1; shift ;;
     -h|--help)
       sed -n '2,/^set -uo/p' "$0" | sed 's/^# \{0,1\}//'
       exit 0 ;;
@@ -264,5 +269,14 @@ fi
 # Critical-down exits 1 — the gate for cron / CI alerting.
 # Non-critical red exits 2 so monitoring can distinguish.
 if [ "$critical_down" -gt 0 ]; then exit 1; fi
-if [ "$failed" -gt 0 ]; then exit 2; fi
+if [ "$failed" -gt 0 ]; then
+  if [ "$SOFT" = 1 ]; then
+    # A member of a redundant group (or a non-critical URL) is red while
+    # every critical group still answers — worth seeing, not a broken build.
+    msg="$failed non-critical endpoint(s) red${CAT_FILTER:+ in $CAT_FILTER}; every critical group still answers"
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning title=link-probe::$msg"; else echo "warning: $msg" >&2; fi
+    exit 0
+  fi
+  exit 2
+fi
 exit 0
