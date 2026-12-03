@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import AsyncStorage from '../../test-stubs/async-storage';
 
 /**
  * The mobile account sheet lists every wallet with its accounts' addresses.
@@ -14,19 +13,38 @@ import AsyncStorage from '../../test-stubs/async-storage';
  * apps/mobile is outside this workspace; its storage module is aliased to an
  * in-memory stub (vitest.config.ts), the same approach as the detached twins.
  */
+// Both live outside this package's rootDir, so they are reached by a string
+// specifier and typed locally — exactly as the detached-twin tests do. A
+// static import or a `typeof import('../../../../apps/mobile/…')` would pull
+// them into sdk-core's tsc project, which cannot resolve React Native.
 const MOBILE_ACCOUNTS = '../../../../apps/mobile/lib/accounts';
+const STORAGE_STUB = '../../test-stubs/async-storage';
+
+type Addrs = Record<number, string>;
+interface MobileAccounts {
+  loadAccountsFromStorage(walletId?: string): Promise<void>;
+  getWalletAddresses(walletId: string): Addrs;
+  setWalletAddresses(walletId: string, addrs: Addrs): void;
+  getWalletOrigin(walletId: string): 'created' | 'imported' | undefined;
+  forgetWalletSettings(walletId: string): Promise<void>;
+}
+interface Storage {
+  getItem(k: string): Promise<string | null>;
+  setItem(k: string, v: string): Promise<void>;
+  clear(): Promise<void>;
+}
+
+const AsyncStorage = ((await import(/* @vite-ignore */ STORAGE_STUB)) as { default: Storage }).default;
 
 const A0 = '0x1111111111111111111111111111111111111111';
 const A1 = '0x2222222222222222222222222222222222222222';
 const B0 = '0x3333333333333333333333333333333333333333';
 
-async function freshModule() {
+async function freshModule(): Promise<MobileAccounts> {
   // The module keeps state in module scope; start each case from nothing.
   await AsyncStorage.clear();
   vi.resetModules();
-  return import(/* @vite-ignore */ MOBILE_ACCOUNTS) as Promise<
-    typeof import('../../../../apps/mobile/lib/accounts')
-  >;
+  return (await import(/* @vite-ignore */ MOBILE_ACCOUNTS)) as MobileAccounts;
 }
 
 describe('mobile per-wallet address cache', () => {
