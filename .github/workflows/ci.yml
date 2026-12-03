@@ -294,9 +294,9 @@ jobs:
         # --category prod isolates the check to /api/health, /privacy,
         # icons, etc. — the user-facing surface a commit could break.
         # Exits 1 when a CRITICAL group is fully down (homepage, /app,
-        # /api/health). Exits 2 on non-critical red (an icon 404), in
-        # which case continue-on-error keeps the build green.
-        run: bash ops/link-probe.sh --category prod
+        # /api/health). --soft turns a non-critical red (an icon 404) into
+        # a warning annotation instead of a red job.
+        run: bash ops/link-probe.sh --category prod --soft
 
   link-probe-external:
     name: link-probe (external upstreams)
@@ -312,8 +312,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Probe Lithosphere + external chain RPCs
-        run: bash ops/link-probe.sh --category litho
+        run: bash ops/link-probe.sh --category litho --soft
       - name: Probe external chain RPCs (BTC / SOL / Cosmos / ETH / BSC)
-        run: bash ops/link-probe.sh --category rpc
+        # --soft: a redundant member down (api.mainnet-beta.solana.com 403s
+        # GitHub's runners while publicnode answers) is a warning; a whole
+        # group down still fails the job.
+        run: bash ops/link-probe.sh --category rpc --soft
       - name: Probe CoinGecko CDN icons (still-referenced)
-        run: bash ops/link-probe.sh --category cdn
+        run: bash ops/link-probe.sh --category cdn --soft
