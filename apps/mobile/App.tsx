@@ -10596,6 +10596,9 @@ function App() {
      Quantts all follow it. Same model as the extension popup. */
   const [wallets, setWallets] = useState<WalletInfo[]>([]);
   const [activeWalletId, setActiveWalletId] = useState(FIRST_WALLET_ID);
+  /** The wallet whose secret `walletSeed` actually is. Only ever set together
+   *  with the seed; never from storage or a list refresh. */
+  const [seedWalletId, setSeedWalletId] = useState(FIRST_WALLET_ID);
   const [walletBusy, setWalletBusy] = useState(false);
   const refreshWallets = async () => {
     const r = await listWallets().catch(() => null);
@@ -10610,8 +10613,16 @@ function App() {
   /** Show the wallet lib/vault.ts has just opened (its account settings are
    *  already loaded into lib/accounts). */
   const showOpenedWallet = (secret: string) => {
+    const id = currentWalletId();
     setWalletSeed(secret.split(' '));
-    setActiveWalletId(currentWalletId());
+    // The id the seed BELONGS to, set in the same batch as the seed. Addresses
+    // are derived from `walletSeed` and were previously filed under
+    // `activeWalletId`, which is a separate state written in other places too
+    // (refreshWallets, remove, add). Any render that paired one wallet's seed
+    // with another's id wrote that wallet's addresses into the other's cache —
+    // and the account sheet then showed them under the wrong wallet.
+    setSeedWalletId(id);
+    setActiveWalletId(id);
     setActiveIdx(getActiveAccountIndex());
     setAccountCountState(getAccountCount());
     setVisibleAccounts(getVisibleAccountIndices());
@@ -10658,8 +10669,13 @@ function App() {
     const addrs: Record<number, string> = {};
     if (isPrivateKeyWallet(walletSeed)) addrs[0] = walletAddr;
     else accountAddresses.forEach((a, i) => { if (a) addrs[i] = a; });
-    setWalletAddresses(activeWalletId, addrs);
-  }, [unlocked, walletSeed, walletAddr, accountAddresses, activeWalletId]);
+    // Filed under the wallet the seed belongs to. Writing under
+    // `activeWalletId` meant that any disagreement between the two — one is
+    // set from the seed, the other also from storage and list refreshes —
+    // stored these addresses against a different wallet, where they then
+    // showed in the account sheet as that wallet's.
+    setWalletAddresses(seedWalletId, addrs);
+  }, [unlocked, walletSeed, walletAddr, accountAddresses, seedWalletId]);
 
   /* Account sheet data: every wallet's accounts (read from storage for the
      ones not open) and, for any wallet whose addresses aren't cached yet, a
@@ -10678,7 +10694,7 @@ function App() {
       setSheetAccounts(out);
       // A private key has the one account; a phrase wallet its listed ones.
       const wanted = (w: WalletInfo) => (w.kind === 'key' ? [0] : out[w.id].visible);
-      const missing = wallets.filter((w) => w.id !== activeWalletId && wanted(w).some((i) => !getWalletAddresses(w.id)[i]));
+      const missing = wallets.filter((w) => w.id !== seedWalletId && wanted(w).some((i) => !getWalletAddresses(w.id)[i]));
       if (!missing.length) return;
       task = InteractionManager.runAfterInteractions(() => {
         void (async () => {
@@ -10702,7 +10718,7 @@ function App() {
       });
     })();
     return () => { cancel = true; task?.cancel(); };
-  }, [acctSheetOpen, unlocked, wallets, activeWalletId]);
+  }, [acctSheetOpen, unlocked, wallets, seedWalletId]);
 
   /* Removing the last wallet is Settings → Delete wallet (erase, with the
      backup check): the sheet routes there and Settings runs that flow. */
@@ -11107,6 +11123,11 @@ function App() {
   ]);
   const renderWalletCard = (w: WalletInfo) => {
     const open = w.id === activeWalletId;
+    // `open` drives the highlight and the row list. Whether the LIVE derived
+    // addresses may be shown is a stricter question: only for the wallet the
+    // seed in memory actually belongs to. Otherwise this card would print one
+    // wallet's addresses under another's name.
+    const ownSeed = w.id === seedWalletId;
     const pk = w.kind === 'key';
     const hue = hues[w.id] ?? 0;
     const badge = originBadge(walletGroupOf(w), isDark);
@@ -11114,8 +11135,8 @@ function App() {
     const info: WalletAccounts | undefined = open
       ? { active: pk ? 0 : activeIdx, visible: pk ? [0] : visibleAccounts, count: accountCount, names: {} }
       : sheetAccounts[w.id];
-    const cached = open ? {} : getWalletAddresses(w.id);
-    const addrOf = (i: number) => (open ? (pk ? walletAddr : accountAddresses[i]) : cached[i]) ?? '';
+    const cached = getWalletAddresses(w.id);
+    const addrOf = (i: number) => (ownSeed ? (pk ? walletAddr : accountAddresses[i]) : cached[i]) ?? '';
     const nameOf = (i: number) => (open ? getAccountName(i) : info?.names[i] || `Account ${i + 1}`);
     const rows = !info ? [] : pk ? [0] : [info.active, ...info.visible.filter((i) => i !== info.active)];
     const lastAccount = visibleAccounts.length <= 1;
