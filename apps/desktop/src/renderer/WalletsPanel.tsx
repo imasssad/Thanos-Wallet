@@ -133,6 +133,10 @@ export interface WalletsPanelProps {
   activeWalletId: string;
   /** The open wallet's secret as words (its addresses derive from it). */
   walletSeed: string[];
+  /** The wallet `walletSeed` belongs to — App sets the two together. Used
+   *  wherever the seed is the source of an address, so a wallet can never be
+   *  given another wallet's addresses. */
+  seedWalletId: string;
   /** The open wallet's active account and provisioned count (live state). */
   activeIdx: number;
   accountCount: number;
@@ -187,7 +191,7 @@ export function WalletsPanel(p: WalletsPanelProps) {
           const bad = failed.current[w.id] ?? new Set<number>();
           const missing = want.filter(i => !known[i] && !bad.has(i));
           if (!missing.length) continue;
-          const words = w.id === p.activeWalletId ? p.walletSeed : seedWords((await readWalletSecret(w.id)) ?? '');
+          const words = w.id === p.seedWalletId ? p.walletSeed : seedWords((await readWalletSecret(w.id)) ?? '');
           if (cancel) return;
           const got = deriveAccountAddresses(words, missing);
           setWalletAddresses(w.id, got);
@@ -200,7 +204,7 @@ export function WalletsPanel(p: WalletsPanelProps) {
     }, 40);
     return () => { cancel = true; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run when the wallets, the open one or its accounts change
-  }, [walletKeyList, p.activeWalletId, p.walletSeed, p.acctTick, p.accountCount]);
+  }, [walletKeyList, p.activeWalletId, p.seedWalletId, p.walletSeed, p.acctTick, p.accountCount]);
 
   const renderCard = (w: WalletInfo) => {
     const open = w.id === p.activeWalletId;

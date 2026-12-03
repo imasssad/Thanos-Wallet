@@ -19,6 +19,7 @@
  *   GET  /api/status/:id  —                                  -> Status
  *   GET  /api/health      —                                  -> { ok }
  */
+import { validateIgniteQuote } from '@thanos/sdk-core';
 
 const DEFAULT_BASE = 'https://ignite.trade';
 
@@ -110,7 +111,12 @@ async function json<T>(method: string, path: string, body?: unknown, timeoutMs =
 
 /** Quote a same-chain swap. `tokenIn`/`tokenOut` are ticker symbols. */
 export async function getQuote(from: string, to: string, fromAmount: string): Promise<IgniteQuote> {
-  return json<IgniteQuote>('POST', '/api/quote', { tokenIn: from, tokenOut: to, amountIn: fromAmount });
+  const raw = await json<unknown>('POST', '/api/quote', { tokenIn: from, tokenOut: to, amountIn: fromAmount });
+  // Strict: an unreadable quote, or an error delivered inside a 2xx body
+  // (CUSTODY_HOLD, a rejected order), is a failure — never a quote with
+  // defaulted fields. SwapResponseInvalid carries the provider's own code.
+  const q = validateIgniteQuote(raw);
+  return { ...(raw as object), ...q } as IgniteQuote;
 }
 
 export async function execute(quoteId: string, signedTx: string): Promise<IgniteExecution> {

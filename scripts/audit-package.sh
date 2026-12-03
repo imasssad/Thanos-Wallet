@@ -83,6 +83,7 @@ check "Detached copies of shared code match their sources" sync-checks.txt \
   bash -c 'node scripts/sync-multisig.mjs --check \
     && node scripts/sync-multx-thanos.mjs --check \
     && node scripts/sync-native-lithic.mjs --check \
+    && node scripts/sync-swap-core.mjs --check \
     && echo "multisig, multx-thanos and native-lithic copies match"'
 check "Web production build" build-web.txt pnpm --filter @thanos/web build
 check "Extension build" build-extension.txt pnpm --filter @thanos/extension build

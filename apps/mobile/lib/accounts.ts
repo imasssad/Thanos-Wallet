@@ -28,6 +28,13 @@ const KEY_ACCT_HIDDEN = 'thanos.account_hidden';
  *  account sheet can list every wallet's accounts without decrypting and
  *  re-deriving each one. { [walletId]: { origin?, addrs?: { [idx]: '0x…' } } } */
 const KEY_WALLET_META = 'thanos.wallet_meta';
+/** Bumped when cached addresses must be thrown away and derived again.
+ *  v2: before this, the open wallet's addresses could be filed against a
+ *  different wallet, so the account sheet showed one wallet's addresses under
+ *  another's name. The values already on a device cannot be told apart from
+ *  correct ones, so they are all dropped once and re-derived per wallet. */
+const KEY_WALLET_ADDRS_VERSION = 'thanos.wallet_addrs_v';
+const WALLET_ADDRS_VERSION = '2';
 /** Superseded by KEY_WALLET_META (one active address per wallet) — removed when seen. */
 const KEY_WALLET_ADDRS_OLD = 'thanos.wallet_addrs';
 const PER_WALLET_KEYS = [KEY_ACTIVE_IDX, KEY_ACCT_COUNT, KEY_ACCT_NAMES, KEY_ACCT_HIDDEN];
@@ -119,19 +126,30 @@ export async function loadAccountsFromStorage(walletId?: string): Promise<void> 
   const gen = ++_loadGen;
   const id = _walletId;
   try {
-    const [[, idxRaw], [, countRaw], [, namesRaw], [, hiddenRaw], [, metaRaw], [, oldAddrsRaw]] = await AsyncStorage.multiGet([
-      ...PER_WALLET_KEYS.map((k) => walletKey(k, id)), KEY_WALLET_META, KEY_WALLET_ADDRS_OLD,
-    ]);
+    const [[, idxRaw], [, countRaw], [, namesRaw], [, hiddenRaw], [, metaRaw], [, oldAddrsRaw], [, addrsVer]] =
+      await AsyncStorage.multiGet([
+        ...PER_WALLET_KEYS.map((k) => walletKey(k, id)), KEY_WALLET_META, KEY_WALLET_ADDRS_OLD,
+        KEY_WALLET_ADDRS_VERSION,
+      ]);
     if (oldAddrsRaw !== null) AsyncStorage.removeItem(KEY_WALLET_ADDRS_OLD).catch(() => {});
     if (gen !== _loadGen) return;
+    // A device that cached addresses before v2 may hold one wallet's addresses
+    // against another. They are indistinguishable from correct ones, so drop
+    // them all once; each wallet's are then derived again from its own secret.
+    const staleAddrs = addrsVer !== WALLET_ADDRS_VERSION;
     _hidden = parseHidden(hiddenRaw);
     _activeIdx    = parseIntIn(idxRaw, 0, 0, MAX_ACCOUNTS - 1);
     _accountCount = parseIntIn(countRaw, 1, 1, MAX_ACCOUNTS);
     // Merge: anything recorded in memory since (e.g. by an earlier load's
     // caller) wins over what was read.
     const stored = parseMeta(metaRaw);
+    if (staleAddrs) {
+      for (const k of Object.keys(stored)) delete stored[k].addrs;
+      AsyncStorage.setItem(KEY_WALLET_ADDRS_VERSION, WALLET_ADDRS_VERSION).catch(() => {});
+    }
     for (const [k, m] of Object.entries(_meta)) stored[k] = { ...stored[k], ...m, addrs: { ...stored[k]?.addrs, ...m.addrs } };
     _meta = stored;
+    if (staleAddrs) saveMeta();
     if (namesRaw) _names = parseNames(namesRaw);
   } catch { /* keep defaults */ }
   if (gen === _loadGen) _hydrated = true;

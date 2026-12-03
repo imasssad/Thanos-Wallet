@@ -9,6 +9,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   createIgniteClient,
+  DisabledIgniteClient,
+  IgniteDisabled,
   IgniteUnavailable,
   LiveIgniteClient,
   MockIgniteClient,
@@ -241,8 +243,17 @@ describe('LiveIgniteClient', () => {
 });
 
 describe('createIgniteClient', () => {
-  it('defaults to the mock implementation', () => {
-    expect(createIgniteClient()).toBeInstanceOf(MockIgniteClient);
+  it('defaults to the disabled implementation', async () => {
+    // The default changed from mock to disabled: canned quotes are not
+    // executable either, and the live client calls endpoints the published
+    // API does not have. Nothing reaches a user unless a deployment opts in.
+    const off = createIgniteClient();
+    expect(off).toBeInstanceOf(DisabledIgniteClient);
+    await expect(off.quote({
+      fromToken: 'LITHO', toToken: 'USDT', amount: '1', walletAddress: '0x' + '11'.repeat(20),
+      fromChainId: 9005, toChainId: 9005,
+    })).rejects.toBeInstanceOf(IgniteDisabled);
+    expect(await off.isHealthy()).toBe(false);
     expect(createIgniteClient({ kind: 'mock' })).toBeInstanceOf(MockIgniteClient);
   });
 

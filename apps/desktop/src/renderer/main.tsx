@@ -21,6 +21,8 @@ import {
   type WalletInfo,
 } from './vault';
 import { WalletsPanel, RenameDialog, deriveAccountAddresses, walletOriginLabel, type AddWalletStart } from './WalletsPanel';
+import { byLargestAmount, describeQuoteFailure, describePartialFailure } from '@thanos/sdk-core';
+import { refreshSwapProviders } from './swap-providers';
 import { UpdateBanner } from './components/UpdateBanner';
 import { DappBrowserOverlay } from './components/DappBrowserOverlay';
 import { ModalPortal } from './components/ModalPortal';
@@ -4528,21 +4530,35 @@ function SwapModal({ onClose, initialFrom }: { onClose: () => void; initialFrom?
     }
     let cancelled = false;
     const t = setTimeout(async () => {
+      // Each provider is asked only when the server says this build may use
+      // it. An unreachable server leaves Ignite off, never on.
+      const providers = await refreshSwapProviders();
+      if (cancelled) return;
       const [mux, ign] = await Promise.allSettled([
-        import('./multx').then(m => m.getQuote(from, to, v)),
-        import('./ignite').then(m => m.getQuote(from, to, v)),
+        providers.multx
+          ? import('./multx').then(m => m.getQuote(from, to, v))
+          : Promise.reject(new Error('MultX is switched off')),
+        providers.ignite
+          ? import('./ignite').then(m => m.getQuote(from, to, v))
+          : Promise.reject(new Error('Ignite is switched off')),
       ]);
       if (cancelled) return;
       const cands: Array<{ provider: 'multx' | 'ignite'; q: QuoteShape }> = [];
       if (mux.status === 'fulfilled') cands.push({ provider: 'multx',  q: mux.value });
       if (ign.status === 'fulfilled') cands.push({ provider: 'ignite', q: ign.value });
+      const outcomes = [
+        { enabled: providers.multx,  label: 'Bridge', result: mux },
+        { enabled: providers.ignite, label: 'DEX',    result: ign },
+      ];
       if (cands.length === 0) {
         setQuote(null); setProvider(null);
-        setErr('Bridge + DEX unavailable — try again shortly');
+        setErr(describeQuoteFailure(...outcomes));
         return;
       }
-      cands.sort((a, b) => Number(b.q.toAmount) - Number(a.q.toAmount));
-      setQuote(cands[0].q); setProvider(cands[0].provider); setErr(null);
+      // Exact comparison: decimal strings, not doubles.
+      cands.sort(byLargestAmount((c) => c.q.toAmount));
+      setQuote(cands[0].q); setProvider(cands[0].provider);
+      setErr(describePartialFailure(...outcomes));
     }, 400);
     return () => { cancelled = true; clearTimeout(t); };
   }, [from, to, amt]);
@@ -6545,6 +6561,15 @@ function App() {
      model as the phone and the extension. */
   const [wallets, setWallets] = useState<WalletInfo[]>([]);
   const [activeWalletId, setActiveWalletId] = useState(FIRST_WALLET_ID);
+  /** The wallet whose secret `walletSeed` actually is. Only ever set together
+   *  with the seed, never from storage or a list refresh: `activeWalletId`
+   *  above is also written by refreshWallets() from the vault, so a render
+   *  could in principle pair one wallet's seed with another's id — and
+   *  anything derived from the seed would then be filed under the wrong
+   *  wallet. Addresses are keyed by this instead. (The phone had exactly
+   *  that defect; here every path happened to agree, which is not a thing
+   *  to rely on.) */
+  const [seedWalletId, setSeedWalletId] = useState(FIRST_WALLET_ID);
   const [walletBusy, setWalletBusy] = useState(false);
   const [walletMsg, setWalletMsg] = useState<string | null>(null);
   const [walletsOpen, setWalletsOpen] = useState(false);
@@ -6566,8 +6591,10 @@ function App() {
   const showOpenedWallet = (secret: string) => {
     const words = seedWords(secret);
     const pk = isPrivateKeyWallet(words);
+    const id = currentWalletId();
     setWalletSeed(words);
-    setActiveWalletId(currentWalletId());
+    setSeedWalletId(id);
+    setActiveWalletId(id);
     setActiveIdx(pk ? 0 : getActiveAccountIndex());
     setAccountCountState(pk ? 1 : getAccountCount());
     setAcctTick(t => t + 1);
@@ -6622,7 +6649,7 @@ function App() {
     const visible = isOpen ? (pkWallet ? [0] : getVisibleAccountIndices()) : readWalletAccounts(id).visible;
     const known = getWalletAddresses(id);
     if (visible.every(i => known[i])) return visible.map(i => known[i]);
-    const words = isOpen ? walletSeed : seedWords((await readWalletSecret(id)) ?? '');
+    const words = id === seedWalletId ? walletSeed : seedWords((await readWalletSecret(id)) ?? '');
     const derived = deriveAccountAddresses(words, visible);
     setWalletAddresses(id, derived);
     return isPrivateKeyWallet(words) ? [derived[0]].filter(Boolean) : visible.map(i => derived[i]).filter(Boolean);
@@ -6704,6 +6731,7 @@ function App() {
     void forgetQuanttSession().catch(() => { /* nothing to forget */ });
     setWalletSeed([]);
     setWallets([]);
+    setSeedWalletId(FIRST_WALLET_ID);
     setActiveWalletId(FIRST_WALLET_ID);
     setUnlocked(false);
     setHasVault(false);
@@ -6760,8 +6788,8 @@ function App() {
   // accounts lists it without re-deriving, whichever wallet is open later.
   useEffect(() => {
     if (!unlocked || walletSeed.length === 0 || !/^0x[0-9a-fA-F]{40}$/.test(walletAddr) || /^0x0{40}$/.test(walletAddr)) return;
-    setWalletAddresses(activeWalletId, { [pkWallet ? 0 : activeIdx]: walletAddr });
-  }, [unlocked, walletSeed, walletAddr, activeWalletId, activeIdx, pkWallet]);
+    setWalletAddresses(seedWalletId, { [pkWallet ? 0 : activeIdx]: walletAddr });
+  }, [unlocked, walletSeed, walletAddr, seedWalletId, activeIdx, pkWallet]);
 
   useEffect(() => {
     if (!unlocked || walletSeed.length === 0) return;
@@ -6800,6 +6828,7 @@ function App() {
         const w = await openWallet(plaintext);
         const words = seedWords(w.secret);
         setWalletSeed(words);
+        setSeedWalletId(w.id);
         setActiveWalletId(w.id);
         setUnlocked(true);
         // Push the seed into the main process so subsequent signing
@@ -6861,8 +6890,10 @@ function App() {
       <OnboardingFlow
         hasVault={hasVault}
         onComplete={(seed, _pwd) => {
+          const id = currentWalletId();
           setWalletSeed(seed);
-          setActiveWalletId(currentWalletId());
+          setSeedWalletId(id);
+          setActiveWalletId(id);
           setHasVault(true);
           setUnlocked(true);
           // Mirror the seed into the main-process signer cache.
@@ -7169,6 +7200,7 @@ function App() {
           wallets={wallets}
           activeWalletId={activeWalletId}
           walletSeed={walletSeed}
+          seedWalletId={seedWalletId}
           activeIdx={activeIdx}
           accountCount={accountCount}
           acctTick={acctTick}

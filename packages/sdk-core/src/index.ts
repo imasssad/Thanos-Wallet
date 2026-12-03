@@ -87,3 +87,7 @@ export * from './desktop/keyvault';
 export * from './ecosystem';
 export * from './fx';
 export * from './types';
+export * from './swaps/amount';
+export * from './swaps/validate';
+export * from './swaps/provider-flags';
+export * from './swaps/messages';
