@@ -1,7 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["wxt/client"],
+    "types": ["wxt/vite-builder-env"],
     "noEmit": true
   },
   "include": ["src/**/*", "wxt.config.ts", ".wxt/wxt.d.ts"]

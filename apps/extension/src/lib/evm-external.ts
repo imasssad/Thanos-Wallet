@@ -12,10 +12,12 @@
  */
 import { Contract, JsonRpcProvider, HDNodeWallet, Wallet, Mnemonic, formatUnits, parseUnits, type Provider } from 'ethers';
 import { allEvmChains, allTokensForChain } from './custom-assets';
+// The module, not the barrel — the background imports this file; see
+// custom-assets.ts for why the barrel can't be in its graph.
 import {
   canSendLithic, estimateLithicTransferGas, findLithicToken, lithicTransferCall,
   readLithicSendPreflight,
-} from '@thanos/sdk-core';
+} from '@thanos/sdk-core/src/clients/native-lithic';
 
 /** Lithic sends are off until a transfer has been confirmed on a real build
  *  (WXT exposes import.meta.env.VITE_*). */

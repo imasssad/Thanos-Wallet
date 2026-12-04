@@ -13,7 +13,12 @@
  * working; every mutation refreshes it.
  */
 import { Contract, JsonRpcProvider } from 'ethers';
-import { createDiscoveryOverlay, type DiscoveredTokenRow } from '@thanos/sdk-core';
+// The module itself, not the '@thanos/sdk-core' barrel: the background
+// service worker imports this file, and the barrel re-exports the Bitcoin
+// client, whose tiny-secp256k1 wasm loads with a top-level await. Rolldown
+// (Vite 8) keeps such a module even when nothing uses it, and a classic
+// service worker can't contain top-level await — the build fails.
+import { createDiscoveryOverlay, type DiscoveredTokenRow } from '@thanos/sdk-core/src/portfolio/discovered-tokens';
 import { EXT_EVM_CHAINS, EXT_EVM_TOKENS, type ExtEvmChain, type ExtEvmToken } from './evm-external';
 
 const CHAINS_KEY = 'custom_evm_chains';
