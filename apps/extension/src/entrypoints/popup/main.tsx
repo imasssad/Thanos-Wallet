@@ -5415,10 +5415,17 @@ function ChangePasswordModal({ onClose }: { onClose: () => void }) {
 
 /* ─── EIP-1193 connection approval screen ──────────────────────────────── */
 function ApprovalScreen({
-  approval, address, onApprove, onReject,
+  approval, address, accountName, walletName, canSwitch, onSwitch, onApprove, onReject,
 }: {
   approval: { origin: string; method: string };
   address:  string;
+  /** The account that would be connected — the open one. */
+  accountName: string;
+  /** Its wallet, shown when the vault holds more than one. */
+  walletName?: string;
+  /** False for a single account in a single wallet: nothing to switch to. */
+  canSwitch: boolean;
+  onSwitch:  () => void;
   onApprove: () => void;
   onReject:  () => void;
 }) {
@@ -5462,6 +5469,39 @@ function ApprovalScreen({
         <div style={{ fontSize: 16, lineHeight: 1.5 }}>
           • See your wallet address &amp; balance<br/>
           • Request approvals for transactions &amp; signatures
+        </div>
+        {/* Which account the site is about to get, and a way to change it
+            before connecting rather than after — a site that has already
+            been handed one address keeps seeing it until the user notices. */}
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 8,
+          padding: '8px 10px', background: 'var(--bg-elevated)', borderRadius: 8,
+        }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {accountName}
+            </div>
+            {walletName && (
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {walletName}
+              </div>
+            )}
+          </div>
+          {canSwitch && (
+            <button
+              className="btn-secondary"
+              /* .btn-secondary is a full-width, 44px-tall form button; inside
+                 this row it has to be a chip, or it squeezes the account name
+                 out of the flex row entirely. */
+              style={{
+                width: 'auto', height: 'auto', marginTop: 0,
+                padding: '6px 12px', fontSize: 13.5, borderRadius: 9, flexShrink: 0,
+              }}
+              onClick={onSwitch}
+            >
+              Switch
+            </button>
+          )}
         </div>
         <div style={{
           fontSize: 14, color: 'var(--text-muted)',
@@ -6623,14 +6663,41 @@ function App() {
     );
   }
 
+  /* The wallets + accounts sheet. Defined here rather than inline below
+     because the connect-approval screen returns early and needs to open the
+     same sheet — one picker, not a second one that could drift from it. */
+  const walletsSheet = walletsOpen ? (
+    <WalletsSheet
+      wallets={wallets} openId={openId} seed={seed} activeIdx={activeIdx} evmAddr={evmAddr}
+      busy={walletBusy} note={acctMsg} tick={nameTick} covered={addStart !== null}
+      onClose={() => setWalletsOpen(false)}
+      onOpenAccount={(id, i) => { void openAccountIn(id, i); }}
+      onAddAccount={(id) => { void addAccountIn(id); }}
+      onRenameAccount={saveAccountName}
+      onDeleteAccount={(i) => { void deleteAccount(i); }}
+      onRenameWallet={(id, name) => { void renameWalletIn(id, name); }}
+      onRemoveWallet={(id) => { void confirmRemoveWallet(id); }}
+      onAddWallet={(start) => { setAcctMsg(null); setAddStart(start); }}
+      onLock={lock}
+    />
+  ) : null;
+
   /* If a dApp is asking to connect, show the approval screen instead of the
      normal wallet UI. The user has to handle it (approve / reject) before
      they can do anything else — typical wallet-extension behaviour. */
   if (pendingApproval && pendingApproval.method === 'eth_requestAccounts') {
+    const openWallet = wallets.find((w) => w.id === openId);
     return (
+      <>
       <ApprovalScreen
         approval={pendingApproval}
         address={evmAddr}
+        accountName={getAccountName(activeIdx)}
+        walletName={wallets.length > 1 ? openWallet?.name : undefined}
+        // Nothing to switch to with one account in one wallet; the sheet can
+        // still add one, so it stays reachable from the wallet UI itself.
+        canSwitch={wallets.length > 1 || accountCount > 1}
+        onSwitch={openWallets}
         onApprove={() => {
           browser.runtime.sendMessage({
             type:       'thanos-approval-result',
@@ -6649,6 +6716,8 @@ function App() {
           setPendingApproval(null);
         }}
       />
+      {walletsSheet}
+      </>
     );
   }
 
@@ -6670,21 +6739,7 @@ function App() {
       {modal === 'manage-networks' && <ManageNetworksModal onClose={() => setModal(null)}/>}
       {modal === 'recovery'        && <RecoveryPhraseModal onClose={() => setModal(null)}/>}
       {modal === 'change-password' && <ChangePasswordModal onClose={() => setModal(null)}/>}
-      {walletsOpen && (
-        <WalletsSheet
-          wallets={wallets} openId={openId} seed={seed} activeIdx={activeIdx} evmAddr={evmAddr}
-          busy={walletBusy} note={acctMsg} tick={nameTick} covered={addStart !== null}
-          onClose={() => setWalletsOpen(false)}
-          onOpenAccount={(id, i) => { void openAccountIn(id, i); }}
-          onAddAccount={(id) => { void addAccountIn(id); }}
-          onRenameAccount={saveAccountName}
-          onDeleteAccount={(i) => { void deleteAccount(i); }}
-          onRenameWallet={(id, name) => { void renameWalletIn(id, name); }}
-          onRemoveWallet={(id) => { void confirmRemoveWallet(id); }}
-          onAddWallet={(start) => { setAcctMsg(null); setAddStart(start); }}
-          onLock={lock}
-        />
-      )}
+      {walletsSheet}
       {/* Add wallet — the onboarding create / import steps in add mode, over
           the sheet: the new wallet joins the vault under the same password
           and opens; Cancel goes back to the sheet. */}
