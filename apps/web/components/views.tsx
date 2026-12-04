@@ -187,10 +187,19 @@ export function MarketView() {
         icon:  q?.image ?? undefined,
       };
     };
-    // Mainnet assets only — Makalu-testnet tokens stay out of the Market
-    // (client 2026-09-24); they remain in TOKENS for the wallet/swap flows.
-    const TESTNET_ONLY = new Set(['LitBTC', 'LitETH', 'JOT', 'FGPT', 'MUSA', 'wLITHO']);
-    const base = TOKENS.filter(t => !TESTNET_ONLY.has(t.sym)).map(t => toRow(t.sym, t.name, t.color));
+    /* Tokens the wallet only knows on Makalu show once the user has added
+       that network, and not before (client 2026-12-04) — the same rule as
+       every other network's assets. Until then the Market is mainnet assets
+       only (client 2026-09-24). BLDR belongs in this set: it has no mainnet
+       deployment in the wallet's catalogs, and it was showing. COLLE, IMAGE
+       and AGII are NOT here — they are real ERC-20s on Ethereum / BSC with
+       live prices, and that is what their Market row is about, not the
+       Makalu deployment. */
+    const MAKALU_ONLY = new Set(['LitBTC', 'LitETH', 'JOT', 'FGPT', 'MUSA', 'wLITHO', 'BLDR']);
+    const makaluAdded = customAssets.allEvmChains().some(c => c.chainId === 700777);
+    const base = TOKENS
+      .filter(t => makaluAdded || !MAKALU_ONLY.has(t.sym))
+      .map(t => toRow(t.sym, t.name, t.color));
     // Display-only mainstream coins — appended once their live quote lands so
     // a row never appears with a fake/placeholder price.
     const extra = MARKET_EXTRA

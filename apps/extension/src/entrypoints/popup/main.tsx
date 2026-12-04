@@ -40,7 +40,7 @@ import { byLargestAmount, describeQuoteFailure, describePartialFailure } from '@
 import { refreshSwapProviders } from '../../lib/swap-providers';
 import { quantt, quanttSignIn, quanttBindWithdrawalAddress, forgetQuanttSession } from './quantt';
 import {
-  loadCustomAssets, customChains, customTokens, allEvmChains,
+  loadCustomAssets, customChains, customTokens, allEvmChains, allTokensForChain,
   addCustomChain, addCustomToken, removeCustomChain, removeCustomToken,
   probeChainId, probeErc20, type CustomChain, type CustomToken,
 } from '../../lib/custom-assets';
@@ -4456,14 +4456,11 @@ const EXT_NETWORKS: Array<{ id: ExtChain; name: string; sym: string }> = [
   { id: 'avalanche', name: 'Avalanche', sym: 'AVAX' },
 ];
 const EXT_ASSETS: Record<ExtChain, Array<{ sym: string; name: string }>> = {
+  // Lithosphere mainnet's assets are built at render time from the chain's own
+  // catalog (extAssetsFor below), so this entry is only the fixed part.
   evm:  [
     { sym: 'LITHO',  name: 'Lithosphere' },
     { sym: 'LAX',    name: 'Lithosphere Algorithmic' },
-    { sym: 'LitBTC', name: 'Bitcoin (wrapped)' },
-    { sym: 'JOT',    name: 'Jot Art' },
-    { sym: 'COLLE',  name: 'Colle AI' },
-    { sym: 'IMAGE',  name: 'Imagen Network' },
-    { sym: 'MUSA',   name: 'Mansa AI' },
   ],
   btc:  [{ sym: 'BTC',  name: 'Bitcoin' }],
   sol:  [{ sym: 'SOL',  name: 'Solana' }],
@@ -4477,6 +4474,24 @@ const EXT_ASSETS: Record<ExtChain, Array<{ sym: string; name: string }>> = {
   optimism:  [{ sym: 'ETH',  name: 'Ether (Optimism)' }, { sym: 'USDT', name: 'Tether USD' }, { sym: 'USDC', name: 'USD Coin' }],
   avalanche: [{ sym: 'AVAX', name: 'Avalanche' },     { sym: 'USDT', name: 'Tether USD' }, { sym: 'USDC', name: 'USD Coin' }],
 };
+
+/** The assets a network can receive. Lithosphere mainnet adds whatever that
+ *  chain's catalog holds — built-in tokens, ones the user added, ones the
+ *  wallet discovered — instead of a hard-coded list.
+ *
+ *  That list used to name Makalu's tokens (LitBTC, JOT, COLLE, IMAGE, MUSA)
+ *  under Lithosphere, so a user was offered testnet assets whether or not
+ *  they had added that network. Makalu assets belong to Makalu: they show
+ *  once the user adds the network, like any other, and not before
+ *  (client, 2026-12-04). */
+function extAssetsFor(chain: ExtChain): Array<{ sym: string; name: string }> {
+  if (chain !== 'evm') return EXT_ASSETS[chain];
+  const seen = new Set(EXT_ASSETS.evm.map((a) => a.sym.toUpperCase()));
+  const extra = allTokensForChain(LITHO_MAINNET_ID)
+    .filter((t) => !seen.has(t.symbol.toUpperCase()))
+    .map((t) => ({ sym: t.symbol, name: t.name }));
+  return [...EXT_ASSETS.evm, ...extra];
+}
 
 function ReceiveModal({ onClose, address }: { onClose: () => void; address: string }) {
   const seed = useWalletSeed();
@@ -4612,7 +4627,7 @@ function ReceiveModal({ onClose, address }: { onClose: () => void; address: stri
   }
   /* Step 2: pick asset */
   if (step === 'asset') {
-    const assets = EXT_ASSETS[chain];
+    const assets = extAssetsFor(chain);
     const netName = EXT_NETWORKS.find(n => n.id === chain)?.name ?? '';
     return (
       <Modal title="Select asset" onClose={onClose}>
