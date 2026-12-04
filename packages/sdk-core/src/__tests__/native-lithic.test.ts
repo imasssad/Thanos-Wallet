@@ -9,21 +9,35 @@
 import { describe, it, expect } from 'vitest';
 import { AbiCoder, id } from 'ethers';
 import {
+  MAKALU_CHAIN_ID,
   NATIVE_GATEWAY_ABI,
-  NATIVE_LAX,
   NATIVE_LITHIC_GATEWAY,
   decodeGatewayResult,
   decodeLval,
   encodeLval,
   encodeNativeCall,
   formatNativeAmount,
-  readNativeLaxBalance,
+  readLithicBalance,
   type LvalInput,
   type NativeFetch,
 } from '../clients/native-lithic.js';
 import vectors from './fixtures/native-lithic-golden-vectors.json';
 
 const HOLDER = '0x5AaC0cf0AcF5927C8Bd4D18400350e020DE55F00';
+/** The Makalu testnet LAX. The wallet stopped shipping it on 2026-12-04 (the
+ *  client asked for the Lithic LAX only), but the golden vectors below were
+ *  captured against this target and still prove the encoder and the reader,
+ *  so it stays here as a fixture. It is not exported and nothing ships it. */
+const MAKALU_LAX = {
+  kind: 'LITHIC_FT',
+  chainId: MAKALU_CHAIN_ID,
+  nativeTarget: '0x5803af8a82a8ecfb6d6a3b3d64814807b59d09ed',
+  gateway: NATIVE_LITHIC_GATEWAY,
+  name: 'Lithosphere Algorithmic',
+  symbol: 'LAX',
+  decimals: 18,
+  transferEnabled: false,
+} as const;
 const RPC = 'https://rpc.litho.ai';
 const coder = AbiCoder.defaultAbiCoder();
 
@@ -73,7 +87,7 @@ describe('gateway calls (golden vectors)', () => {
       const args = g.args as LvalInput[];
       expect(id(g.signature)).toBe(g.selector);
       expect(encodeLval(args)).toBe(g.lvalArguments);
-      expect(encodeNativeCall(NATIVE_LAX.nativeTarget, g.signature, args)).toBe(g.gatewayCalldata);
+      expect(encodeNativeCall(MAKALU_LAX.nativeTarget, g.signature, args)).toBe(g.gatewayCalldata);
       expect(decodeGatewayResult(g.exampleGatewayResult)).toEqual(decodeLval(g.exampleLvalResult));
     });
   }
@@ -90,19 +104,19 @@ describe('gateway calls (golden vectors)', () => {
     it(`reproduces reviewed transfer call ${t.step} byte for byte`, () => {
       const args = t.args as LvalInput[];
       expect(encodeLval(args)).toBe(t.lvalArguments);
-      expect(encodeNativeCall(NATIVE_LAX.nativeTarget, t.signature, args)).toBe(t.gatewayCalldata);
+      expect(encodeNativeCall(MAKALU_LAX.nativeTarget, t.signature, args)).toBe(t.gatewayCalldata);
     });
   }
 
   it('takes the exact native signature, not the ERC-20 one', () => {
-    const data = encodeNativeCall(NATIVE_LAX.nativeTarget, 'balance_of(address)', [{ type: 'address', value: HOLDER }]);
+    const data = encodeNativeCall(MAKALU_LAX.nativeTarget, 'balance_of(address)', [{ type: 'address', value: HOLDER }]);
     const [, selector] = NATIVE_GATEWAY_ABI.decodeFunctionData('call', data);
     expect(selector).toBe(id('balance_of(address)'));
     expect(selector).not.toBe(id('balanceOf(address)'));
-    expect(() => encodeNativeCall(NATIVE_LAX.nativeTarget, 'transfer(address,uint256)', [
+    expect(() => encodeNativeCall(MAKALU_LAX.nativeTarget, 'transfer(address,uint256)', [
       { type: 'address', value: HOLDER }, { type: 'u256', value: '1' },
     ])).toThrow();
-    expect(() => encodeNativeCall(NATIVE_LAX.nativeTarget, 'balance_of(address)', [])).toThrow();
+    expect(() => encodeNativeCall(MAKALU_LAX.nativeTarget, 'balance_of(address)', [])).toThrow();
   });
 
   it('unwraps the ABI bytes before LVAL, and rejects anything else', () => {
@@ -118,7 +132,7 @@ describe('gateway calls (golden vectors)', () => {
 function fakeRpc(opts: { chainId?: string; balance?: bigint; symbol?: string } = {}) {
   const calls: Array<{ method: string; params: unknown[] }> = [];
   const values: Record<string, LvalInput> = {
-    'name()': { type: 'string', value: NATIVE_LAX.name },
+    'name()': { type: 'string', value: MAKALU_LAX.name },
     'symbol()': { type: 'string', value: opts.symbol ?? 'LAX' },
     'decimals()': { type: 'u64', value: '18' },
     'balance_of(address)': { type: 'u256', value: opts.balance ?? 0n },
@@ -141,12 +155,12 @@ function fakeRpc(opts: { chainId?: string; balance?: bigint; symbol?: string } =
   return { calls, fetchImpl };
 }
 
-describe('readNativeLaxBalance', () => {
+describe('readLithicBalance', () => {
   it('reads metadata and the balance at one block, read-only methods only', async () => {
     const rpc = fakeRpc({ balance: 10_000_000_000n * 10n ** 18n });
-    const out = await readNativeLaxBalance(HOLDER.toLowerCase(), { rpcUrl: RPC, fetchImpl: rpc.fetchImpl });
+    const out = await readLithicBalance(HOLDER.toLowerCase(), MAKALU_LAX, { rpcUrl: RPC, fetchImpl: rpc.fetchImpl });
     expect(out).toMatchObject({
-      chainId: 700777, nativeTarget: NATIVE_LAX.nativeTarget, owner: HOLDER, blockHeight: String(0x1190000),
+      chainId: 700777, nativeTarget: MAKALU_LAX.nativeTarget, owner: HOLDER, blockHeight: String(0x1190000),
       symbol: 'LAX', decimals: 18, balanceBaseUnits: '10000000000000000000000000000',
       balanceFormatted: '10000000000.0', canonicalProofVerified: false,
     });
@@ -160,19 +174,19 @@ describe('readNativeLaxBalance', () => {
   });
 
   it('a genuine zero balance reads as zero', async () => {
-    const out = await readNativeLaxBalance(HOLDER, { rpcUrl: RPC, fetchImpl: fakeRpc().fetchImpl });
+    const out = await readLithicBalance(HOLDER, MAKALU_LAX, { rpcUrl: RPC, fetchImpl: fakeRpc().fetchImpl });
     expect(out.balanceBaseUnits).toBe('0');
   });
 
   it('refuses an RPC that is not Makalu before calling the gateway', async () => {
     const rpc = fakeRpc({ chainId: '0x232d' });
-    await expect(readNativeLaxBalance(HOLDER, { rpcUrl: RPC, fetchImpl: rpc.fetchImpl })).rejects.toThrow(/Makalu/);
+    await expect(readLithicBalance(HOLDER, MAKALU_LAX, { rpcUrl: RPC, fetchImpl: rpc.fetchImpl })).rejects.toThrow(/Makalu/);
     expect(rpc.calls.map((c) => c.method)).toEqual(['eth_chainId']);
   });
 
   it('refuses a token whose metadata is not native LAX', async () => {
     const rpc = fakeRpc({ symbol: 'XAL' });
-    await expect(readNativeLaxBalance(HOLDER, { rpcUrl: RPC, fetchImpl: rpc.fetchImpl })).rejects.toThrow(/metadata/);
+    await expect(readLithicBalance(HOLDER, MAKALU_LAX, { rpcUrl: RPC, fetchImpl: rpc.fetchImpl })).rejects.toThrow(/metadata/);
   });
 
   it('RPC errors, wrong ids and HTTP failures throw instead of reading as zero', async () => {
@@ -183,14 +197,14 @@ describe('readNativeLaxBalance', () => {
     ];
     for (const a of answers) {
       const fetchImpl: NativeFetch = async () => ({ ok: a.ok, status: a.status, json: async () => a.body });
-      await expect(readNativeLaxBalance(HOLDER, { rpcUrl: RPC, fetchImpl })).rejects.toThrow();
+      await expect(readLithicBalance(HOLDER, MAKALU_LAX, { rpcUrl: RPC, fetchImpl })).rejects.toThrow();
     }
   });
 
   it('rejects the zero address and credentials in the RPC URL', async () => {
     const { fetchImpl } = fakeRpc();
-    await expect(readNativeLaxBalance('0x' + '0'.repeat(40), { rpcUrl: RPC, fetchImpl })).rejects.toThrow();
-    await expect(readNativeLaxBalance(HOLDER, { rpcUrl: 'https://u:p@rpc.litho.ai', fetchImpl })).rejects.toThrow();
+    await expect(readLithicBalance('0x' + '0'.repeat(40), MAKALU_LAX, { rpcUrl: RPC, fetchImpl })).rejects.toThrow();
+    await expect(readLithicBalance(HOLDER, MAKALU_LAX, { rpcUrl: 'https://u:p@rpc.litho.ai', fetchImpl })).rejects.toThrow();
   });
 });
 

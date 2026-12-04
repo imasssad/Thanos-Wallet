@@ -6,13 +6,12 @@
  * @thanos/sdk-core's CoinGecko pricing. Activity is the wallet's history on
  * every network from the block explorers plus the user's own recorded sends,
  * both kept in local-activity.ts. (The Thanos indexer only covers the Makalu
- * testnet, which the wallet no longer includes — 2026-09-29.) With Makalu added
- * as a custom network, native Lithic LAX is read through the native gateway
- * and shown view-only.
+ * testnet, which the wallet no longer includes — 2026-09-29.) The Lithic LAX
+ * on LITHO mainnet is read through the native gateway and shown view-only.
  */
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
-  MAINNET_LAX, NATIVE_LAX, canSendLithic, fetchEcosystemPrices, formatFiat, formatNativeAmount,
+  MAINNET_LAX, canSendLithic, fetchEcosystemPrices, formatFiat, formatNativeAmount,
   lithicNetworkLabel, readLithicBalance, type LithicToken,
 } from '@thanos/sdk-core';
 
@@ -133,12 +132,12 @@ export interface DisplayCoin {
   /** EVM chain id (9005 Lithosphere Mainnet, 1, 56, … or a custom network) —
    *  Send signs on exactly this chain. Undefined for BTC / SOL / ATOM. */
   chainId?: number;
-  /** Native Lithic asset (Makalu LAX): its native target — not an ERC-20
-   *  address, so never a tokenAddress. View-only: no Send. */
+  /** A Lithic asset (LAX on LITHO mainnet): its native target — not an
+   *  ERC-20 address, so never a tokenAddress. */
   nativeTarget?: string;
   /** No Send for this row yet — Lithic sends ship behind a flag. */
   readOnly?: boolean;
-  /** "Lithosphere native" / "Makalu native", for the row's subtitle. */
+  /** "Lithosphere native", for the row's subtitle. */
   nativeLabel?: string;
   /** Exact balance in base units (`balance` is a lossy JS number). */
   baseUnits?: string;
@@ -191,12 +190,9 @@ export interface PortfolioState {
 
 /* ─── Fetch ──────────────────────────────────────────────────────────── */
 
-/** Native LAX on Makalu, read through the native gateway — only when the
- *  user has added Makalu (700777) as a custom network, at that network's RPC.
- *  A failed read shows as unavailable, never as 0. */
 /** The RPC for a Lithic token's chain: a built-in network (Lithosphere
- *  mainnet) or one the user added (Makalu). Null when there is no network for
- *  that chain, which is how Makalu stays hidden until added. */
+ *  mainnet) or one the user added. Null when there is no network for that
+ *  chain, in which case the token is not listed at all. */
 function lithicRpcUrl(token: LithicToken): string | null {
   const builtin = EXT_EVM_CHAINS.find((c) => c.chainId === token.chainId);
   if (builtin) return builtin.rpcUrl;
@@ -208,7 +204,7 @@ function lithicRpcUrl(token: LithicToken): string | null {
  *  back from the ordinary token path and is read through the gateway here. A
  *  failed read keeps its error rather than showing a zero. */
 async function readLithicCoins(address: string): Promise<DisplayCoin[]> {
-  const tokens: LithicToken[] = [MAINNET_LAX, NATIVE_LAX].filter((t) => !!lithicRpcUrl(t));
+  const tokens: LithicToken[] = [MAINNET_LAX].filter((t) => !!lithicRpcUrl(t));
   const reads = await Promise.allSettled(tokens.map(async (token) => {
     const rpcUrl = lithicRpcUrl(token)!;
     const blank: DisplayCoin = {
@@ -216,7 +212,7 @@ async function readLithicCoins(address: string): Promise<DisplayCoin[]> {
       balance: 0, balanceText: '—', decimals: token.decimals,
       priceUsd: 0, usdValue: 0, pct: 0, color: coinColor(token.symbol), native: false,
       // Sendable once the token allows it and the kill switch is not thrown;
-      // Makalu's LAX stays view-only, its transfers were never authorised.
+      // a token whose transfers were never authorised stays view-only.
       nativeTarget: token.nativeTarget, readOnly: !canSendLithic(token, LITHIC_SENDS_FLAG),
       nativeLabel: lithicNetworkLabel(token),
     };

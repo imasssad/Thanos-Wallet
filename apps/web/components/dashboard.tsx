@@ -16,8 +16,7 @@ import { useDisplayCurrency } from '../lib/use-fx';
 import { LithoSym } from './ui/LithoSym';
 import { TokenDetailModal } from './TokenDetailModal';
 import { NativeAssetModal } from './NativeAssetModal';
-import { useLithicTokens, useNativeLax } from '../lib/native-lax';
-import { NATIVE_LAX } from '@thanos/sdk-core';
+import { useLithicTokens } from '../lib/native-lax';
 import { Select } from './ui/Select';
 import { TokenIcon } from './TokenIcon';
 import { PortfolioChart } from './PortfolioChart';
@@ -408,7 +407,8 @@ export function Dashboard() {
    *  reads the right network. */
   const [detail, setDetail] = useState<{ sym: string; chainId?: number } | null>(null);
   /** Native Makalu LAX's view-only detail screen. */
-  const [nativeDetail, setNativeDetail] = useState(false);
+  /** The chain of the Lithic row whose detail screen is open, or null. */
+  const [nativeDetail, setNativeDetail] = useState<number | null>(null);
   const wallet = useWallet();
   const evmAddress = wallet?.evmAddress;
   const prices    = usePrices();
@@ -434,7 +434,6 @@ export function Dashboard() {
   const [evmLoaded, setEvmLoaded] = useState(false);
   const [evmTokenBalances, setEvmTokenBalances] = useState<Array<{ token: EvmTokenLike; balance: number }>>([]);
   /* Native Lithic LAX — only with Makalu added as a custom network. */
-  const nativeLax = useNativeLax(evmAddress);
   const lithicTokens = useLithicTokens(evmAddress);
   const walletSeed = wallet?.seed;
   const walletPk   = wallet?.privateKey;
@@ -773,7 +772,7 @@ export function Dashboard() {
       {modal === 'swap'    && <SwapModal    fullScreen={swapFull} onClose={() => { setModal(null); setSwapFull(false); }}/>}
       {modal === 'laxcard' && <LaxCardModal onClose={() => setModal(null)}/>}
       {detail && <TokenDetailModal sym={detail.sym} chainId={detail.chainId} onClose={() => setDetail(null)}/>}
-      {nativeDetail && <NativeAssetModal state={nativeLax} onClose={() => setNativeDetail(false)}/>}
+      {nativeDetail !== null && <NativeAssetModal state={lithicTokens.find(r => r.token.chainId === nativeDetail) ?? null} onClose={() => setNativeDetail(null)}/>}
 
       <div style={{
         maxWidth: 760, margin: '0 auto',
@@ -1032,8 +1031,8 @@ export function Dashboard() {
                   key={`${c.sym}-${c.chainId ?? 'litho'}${c.readOnly ? '-native' : ''}`}
                   role="button"
                   tabIndex={0}
-                  onClick={() => c.readOnly ? setNativeDetail(true) : setDetail({ sym: c.sym, chainId: c.chainId })}
-                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (c.readOnly) setNativeDetail(true); else setDetail({ sym: c.sym, chainId: c.chainId }); } }}
+                  onClick={() => c.readOnly ? setNativeDetail(c.chainId ?? null) : setDetail({ sym: c.sym, chainId: c.chainId })}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (c.readOnly) setNativeDetail(c.chainId ?? null); else setDetail({ sym: c.sym, chainId: c.chainId }); } }}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 14,
                     padding: '14px 4px',

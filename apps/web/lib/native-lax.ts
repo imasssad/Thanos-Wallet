@@ -1,7 +1,8 @@
 'use client';
 /**
- * Lithic tokens (web) — LAX on LITHO mainnet, and the Makalu native LAX when
- * the user has added Makalu (700777) as a custom network.
+ * Lithic tokens (web) — LAX on LITHO mainnet. (A read-only native LAX on the
+ * Makalu testnet used to be listed beside it; removed 2026-12-04 at the
+ * client's request — Thanos ships the Lithic LAX only.)
  *
  * A Lithic token is not an ERC-20: its address has no EVM code, so it never
  * appears through the ordinary token-balance path and is read through the
@@ -16,7 +17,6 @@
 import { useEffect, useState } from 'react';
 import {
   MAINNET_LAX,
-  NATIVE_LAX,
   formatNativeAmount,
   lithicNetworkLabel,
   readLithicBalance,
@@ -31,7 +31,7 @@ export type NativeLaxState =
   | { ok: false; token: LithicToken; label: string; error: string };
 
 /** The RPC for a Lithic token's chain: a built-in network (Lithosphere
- *  mainnet) or one the user added (Makalu). */
+ *  mainnet) or one the user added. */
 function rpcFor(token: LithicToken): string | null {
   const builtin = EVM_CHAINS.find((c) => c.chainId === token.chainId);
   const custom = customChains().find((c) => c.chainId === token.chainId);
@@ -44,7 +44,7 @@ export function useLithicTokens(evmAddress?: string): NativeLaxState[] {
   const [state, setState] = useState<NativeLaxState[]>([]);
   useEffect(() => {
     if (!evmAddress) { setState([]); return; }
-    const tokens: LithicToken[] = [MAINNET_LAX, NATIVE_LAX].filter((t) => !!rpcFor(t));
+    const tokens: LithicToken[] = [MAINNET_LAX].filter((t) => !!rpcFor(t));
     let cancel = false;
     void Promise.all(tokens.map(async (token): Promise<NativeLaxState> => {
       const label = lithicNetworkLabel(token);
@@ -58,10 +58,4 @@ export function useLithicTokens(evmAddress?: string): NativeLaxState[] {
     return () => { cancel = true; };
   }, [evmAddress]);
   return state;
-}
-
-/** The Makalu row on its own — kept for the callers that predate mainnet. */
-export function useNativeLax(evmAddress?: string): NativeLaxState | null {
-  const all = useLithicTokens(evmAddress);
-  return all.find((r) => r.token.chainId === NATIVE_LAX.chainId) ?? null;
 }

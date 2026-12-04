@@ -3076,7 +3076,7 @@ function HomeScreen({
             <div className="row-mid">
               <div className="row-name">{a.name}</div>
               <div className="row-sub">{a.readOnly
-                ? `${a.nativeLabel ?? 'Makalu native'} · ${a.readError ? 'balance unavailable' : 'view only'}`
+                ? `${a.nativeLabel ?? 'Lithic'} · ${a.readError ? 'balance unavailable' : 'view only'}`
                 : a.priceUsd > 0 ? formatUsd(a.priceUsd) : '—'}</div>
             </div>
             <div className="row-right">
@@ -4080,7 +4080,7 @@ function TokenDetailModal({ sym, chainId, onClose, onSend, onReceive }: {
   );
 }
 
-/** Native Lithic asset (Makalu LAX) — read through the native gateway and
+/** A Lithic asset's detail (LAX on LITHO mainnet) — read through the gateway and
  *  view-only: no Send, no price chart (the LAX market data belongs to the
  *  older EVM token, a different asset). */
 function NativeAssetModal({ nativeTarget, onClose }: { nativeTarget: string; onClose: () => void }) {
@@ -4101,10 +4101,11 @@ function NativeAssetModal({ nativeTarget, onClose }: { nativeTarget: string; onC
         </div>
         {coin?.readError && <div style={{ fontSize: 14, color: '#f87171', marginTop: 4 }}>Couldn’t read the balance: {coin.readError}</div>}
         <div style={{ fontSize: 14, color: 'var(--text-muted)', margin: '10px 0 14px', lineHeight: 1.5 }}>
-          A native Lithic token on Makalu (testnet). View only — sending native LAX isn’t available in Thanos yet.
-          This is not the older LAX token on Makalu (0x1Cde…4B8d).
+          A Lithic token: it lives behind the native gateway rather than at an ERC-20 address, so it is
+          read here rather than through the ordinary token path. This is not the EVM LAX the price feeds
+          track — that is a different asset.
         </div>
-        <Row label="Network">Lithosphere Makalu</Row>
+        <Row label="Network">{coin?.nativeLabel ?? '—'}</Row>
         <Row label="Native contract"><HiAddr value={nativeTarget} head={6} tail={6}/></Row>
         <Row label="Read through">Native gateway 0x…f000</Row>
         <Row label="Decimals">{coin?.decimals ?? 18}</Row>
@@ -4204,8 +4205,8 @@ function SendModal({ onClose, initialChain, initialCoin, initialChainId, initial
   // The EVM pill's asset list: EVM balances only. The portfolio also carries
   // BTC/SOL/ATOM rows (no chainId) — those have their own pills, and picking
   // one here would route a send through the EVM path. Rows the portfolio
-  // marked read-only can't be sent: that is Makalu's LAX, whose transfers the
-  // chain never authorised, and any Lithic token with the kill switch off.
+  // marked read-only can't be sent: a Lithic token whose transfers the chain
+  // never authorised, or any Lithic token with the kill switch off.
   const coins = useMemo(() => allCoins.filter(c => c.chainId != null && !c.readOnly), [allCoins]);
   const seed = useWalletSeed();
   const [chain, setChain] = useState<ExtSendChain>(initialChain ?? 'evm');

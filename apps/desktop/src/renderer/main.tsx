@@ -548,7 +548,7 @@ function PortfolioList({ onViewAll }: { onViewAll: () => void }) {
             <div className="portfolio-right">
               <div className="portfolio-price">{formatUsd(c.usdValue)}</div>
               <div className="portfolio-chg">{c.readOnly
-                ? `${c.nativeLabel ?? 'Makalu native'} · ${c.readError ? 'unavailable' : 'view only'}`
+                ? `${c.nativeLabel ?? 'Lithic'} · ${c.readError ? 'unavailable' : 'view only'}`
                 : c.priceUsd > 0 ? formatUsd(c.priceUsd) : '—'}</div>
             </div>
           </div>
@@ -3432,9 +3432,10 @@ function tdFmtUsdPrice(nUsd: number): string {
   return withCurrencyAffix(n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 }
 
-/** Native Lithic asset (Makalu LAX) — read through the native gateway and
- *  view-only: no Send, no price chart (the LAX market data belongs to the
- *  older EVM token, a different asset). */
+/** A Lithic asset's detail (LAX on LITHO mainnet) — read through the native
+ *  gateway and view-only here: no Send, no price chart (the LAX market data
+ *  belongs to the EVM token, a different asset). Every field comes from the
+ *  row that was clicked, so it names that token's own network. */
 function NativeAssetModal({ nativeTarget, onClose }: { nativeTarget: string; onClose: () => void }) {
   const { coins } = usePortfolioCtx();
   const coin = coins.find(c => c.nativeTarget === nativeTarget);
@@ -3463,10 +3464,11 @@ function NativeAssetModal({ nativeTarget, onClose }: { nativeTarget: string; onC
           </div>
           {coin?.readError && <div style={{ fontSize: 12, color: 'var(--red, #f87171)', marginTop: 4 }}>Couldn’t read the balance: {coin.readError}</div>}
           <div style={{ fontSize: 12, color: 'var(--text-muted)', margin: '10px 0 16px', lineHeight: 1.5 }}>
-            A native Lithic token on Makalu (testnet). View only — sending native LAX isn’t available in Thanos yet.
-            This is not the older LAX token on Makalu (0x1Cde…4B8d).
+            A Lithic token: it lives behind the native gateway rather than at an ERC-20 address, so it is
+            read here rather than through the ordinary token path. This is not the EVM LAX the price feeds
+            track — that is a different asset.
           </div>
-          <Row label="Network">Lithosphere Makalu</Row>
+          <Row label="Network">{coin?.nativeLabel ?? '—'}</Row>
           <Row label="Native contract"><HiAddr value={nativeTarget} head={6} tail={6}/></Row>
           <Row label="Read through">Native gateway 0x…f000</Row>
           <Row label="Decimals">{coin?.decimals ?? 18}</Row>
@@ -3703,7 +3705,7 @@ const NON_EVM_SYMS = new Set(['BTC', 'SOL', 'ATOM']);
    precedence over its synthetic placeholder. Every entry carries its chainId —
    the chain the send is signed on. */
 function buildEvmSendAssets(coins: DisplayCoin[]): DisplayCoin[] {
-  // Read-only rows can't be sent: Makalu's LAX, whose transfers the chain
+  // Read-only rows can't be sent: any Lithic token whose transfers the chain
   // never authorised, and any Lithic token with the kill switch thrown.
   const evmOwned   = coins.filter(c => !NON_EVM_SYMS.has(c.sym) && c.chainId != null && !c.readOnly);
   const ownedByKey = new Map(evmOwned.map(c => [coinKey(c), c]));

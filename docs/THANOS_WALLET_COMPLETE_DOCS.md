@@ -125,11 +125,17 @@ Lead and deliver the production launch of a multi-chain, Web4-native wallet ensu
 **Chain:** Makalu Testnet | **Chain ID:** 700777 | **Explorer:** https://makalu.litho.ai
 *(All 10 addresses re-verified directly on-chain via name()/symbol() eth_calls, 12 Jun 2026. A separate 12-token Kamet registry — incl. QTT and DOGE — lives in `packages/sdk-core/src/tokens/kamet-lep100-source.ts`.)*
 
+> **LAX is not in this registry.** The LAX Thanos ships is the Lithic token on LITHO mainnet
+> (chain 9005, native target `0x29147bEbb1C49C3a54aA464137611FE708886df3`), read through the
+> LithoVM gateway — see `docs/NATIVE_LITHIC.md`. The Makalu LEP100 at `0x1Cde2Ca6…4B8d` below is
+> listed for reference only; it was removed from the wallet and the indexer on 2026-12-04 at the
+> client's request, so nothing in Thanos offers a testnet asset under the name LAX.
+
 | # | Token | Standard | Supply | Contract Address |
 |---|---|---|---|---|
 | 1 | LITHO | Native | 21,490 | Native |
 | 2 | wLITHO — Wrapped Lithosphere | LEP100 | 1,000,000,000 | `0x599a7E135f1790ae117b4EdDc0422D24Bc766161` |
-| 3 | LAX — Lithosphere Algo | LEP100 | 10,000,000,000 | `0x1Cde2Ca6c2ab8622003ebe06e382bC07850d4B8d` |
+| 3 | ~~LAX — Lithosphere Algo~~ (removed, see note above) | LEP100 | 10,000,000,000 | `0x1Cde2Ca6c2ab8622003ebe06e382bC07850d4B8d` |
 | 4 | JOT — Jot Art | LEP100 | 1,000,000,000 | `0xEF2f35f6d0fb7DC9E87b8ca8252AE2E6ffb2a25e` |
 | 5 | COLLE — Colle AI | LEP100 | 5,000,000,000 | `0x10D4BB600c96e9243E2f50baFED8b2478F25af61` |
 | 6 | IMAGE — Imagen Network | LEP100 | 10,000,000,000 | `0xAcD98E323968647936887aD4934e64B01060727e` |

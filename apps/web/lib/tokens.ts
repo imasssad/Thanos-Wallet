@@ -2,8 +2,12 @@
  * Lithosphere ecosystem tokens — single source of truth for the wallet UI.
  *
  * Confirmed on-chain by Litho infra team 2026-06-10 (kmp/kamet-network-config).
- * Addresses are on Makalu (chain 700777 — still testnet) and the verified
- * source-of-truth lives at packages/sdk-core/src/tokens/makalu-lep100-source.ts.
+ * Most addresses here are on Makalu (chain 700777 — still testnet) and the
+ * verified source-of-truth lives at
+ * packages/sdk-core/src/tokens/makalu-lep100-source.ts.
+ *
+ * LAX is the exception: it is the Lithic token on LITHO mainnet, carries no
+ * ERC-20 address, and is read through the native gateway (lib/native-lax.ts).
  *
  * Icon paths point at `apps/web/public/images/tokens/{file}`. The 2026-06
  * client icon pack (litho/jot/lax/colle/image/agii/fgpt/musa/atua) is
@@ -23,7 +27,7 @@ export type Token = {
   /** Full name (e.g. 'Lithosphere'). */
   name:      string;
   /** Where it lives. 'native' for the chain coin. */
-  chain:     'Makalu' | 'Kamet' | 'Bitcoin' | 'EVM' | 'Solana' | 'Cosmos';
+  chain:     'Lithosphere' | 'Makalu' | 'Kamet' | 'Bitcoin' | 'EVM' | 'Solana' | 'Cosmos';
   /** Contract address. `null` for native gas coin. */
   address:   string | null;
   /** Decimals — 18 for all LEP100 (ERC-20) tokens. */
@@ -95,8 +99,15 @@ export const TOKENS: Token[] = [
   {
     sym: 'LAX',
     name: 'Lithosphere Algorithmic',
-    chain: 'Makalu',
-    address: '0x1Cde2Ca6c2ab8622003ebe06e382bC07850d4B8d',
+    // The Lithic LAX on LITHO mainnet (chain 9005). It is NOT an ERC-20: it
+    // lives behind the native gateway at 0x29147bEb…86df3 and is read with
+    // sdk-core's Lithic reader (lib/native-lax.ts), so there is no contract
+    // address to put here. This row used to carry the Makalu testnet LAX
+    // (0x1Cde2Ca6…4B8d) — removed 2026-12-04 at the client's request: Thanos
+    // ships the Lithic LAX only, and a testnet address under a mainnet
+    // asset's name is how someone ends up sending to the wrong place.
+    chain: 'Lithosphere',
+    address: null,
     decimals: 18,
     color: '#2f6bff',       // blue — matches the full-bg lax.png coin
     icon: '/images/tokens/lax.png',
@@ -270,6 +281,7 @@ export function swapRateFor(from: string, to: string): number | null {
  *  2026-06-15). Chain-aware so links never go stale post-Kamet-migration —
  *  do NOT hard-code makalu.litho.ai as the permanent explorer. */
 export function lithoExplorerBase(chain: Token['chain']): string {
+  if (chain === 'Lithosphere') return 'https://lithoscan.ai';
   return chain === 'Kamet' ? 'https://explorer-3.litho.ai' : 'https://makalu.litho.ai';
 }
 

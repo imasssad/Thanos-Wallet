@@ -1,21 +1,25 @@
 # Native Lithic tokens (LAX)
 
-Thanos supports native Lithic tokens on two chains, and they are **not** at the same stage:
+Thanos ships one native Lithic token:
 
 | Chain | Token | Read | Send |
 | --- | --- | --- | --- |
 | LITHO mainnet (9005) | native LAX `0x29147beb…6df3` | yes | **yes** |
-| Makalu (700777) | native LAX `0x5803af8a…09ed` | yes | no — read-only |
 
-Makalu stays read-only: native transfers there are still disabled pending authorisation of that
-path. Mainnet sending is enabled on the authority of KaJ Labs' mainnet integration docs
+There was a second one — a read-only native LAX on the Makalu testnet (`0x5803af8a…09ed`), carried
+here while mainnet was not yet available. Mainnet replaced it in November, and it was removed on
+2026-12-04 at the client's request: Thanos shows the Lithic LAX and nothing else by that name. A
+wallet listing two assets both called LAX, one of them on a testnet, is a wallet someone can send
+from by mistake.
+
+Mainnet sending is enabled on the authority of KaJ Labs' mainnet integration docs
 (2026-11-21), which document the whole send workflow — gateway calldata, `value` 0, gas estimated
 with the real sender, and confirmation by the gateway's `Transfer` event.
 
 `transferEnabled` on each token is the single switch; `encodeNativeTransfer` refuses a token whose
 switch is off, so enabling a chain is one deliberate change and cannot be routed around.
 
-This follows Litho's native Lithic handoff (2026-10-26) for the Makalu read path, and the mainnet
+This follows Litho's native Lithic handoff (2026-10-26) for the read path, and the mainnet
 integration docs (2026-11-21) for everything mainnet.
 
 ## Sending (mainnet)
@@ -43,9 +47,9 @@ carries `to`, `data` and `gas`), so no new IPC surface was added.
 
 ## What's different from an ERC-20
 
-| | Native LAX | Historical EVM LAX |
+| | Native LAX (mainnet) | An ERC-20 LAX |
 | --- | --- | --- |
-| Address | native target `0x5803af8a82a8ecfb6d6a3b3d64814807b59d09ed` | contract `0x1Cde2Ca6c2ab8622003ebe06e382bC07850d4B8d` |
+| Address | native target `0x29147bEbb1C49C3a54aA464137611FE708886df3` | an ordinary contract, e.g. `0xbd79b7db…5d140` on Ethereum |
 | Read | `eth_call` to the gateway `0x…f000`: `call(address target, bytes32 selector, bytes arguments)` | ERC-20 `balanceOf` |
 | Selector | full 32-byte keccak256 of the native signature, e.g. `balance_of(address)` | 4-byte `balanceOf(address)` |
 | Values | LVAL v1 inside one ABI `bytes` wrapper | Solidity ABI |
