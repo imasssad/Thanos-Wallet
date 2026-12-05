@@ -5333,6 +5333,11 @@ const RECEIVE_NETWORKS: Array<{ id: ReceiveChain; name: string; sym: string; cha
   { id: 'linea',       name: 'Linea',              sym: 'ETH',  chainId: 59144 },
   { id: 'avalanche',   name: 'Avalanche',          sym: 'AVAX', chainId: 43114 },
 ];
+/** A row in the Receive flow's network step. Built-in rows use their slug id
+ *  (the network icons are keyed by it); a network the user added uses
+ *  `evm:<chainId>`. */
+interface ReceiveNetworkRow { id: string; name: string; sym: string; chainId?: number }
+
 const RECEIVE_ASSETS: Record<ReceiveChain, Array<{ sym: string; name: string }>> = {
   'lithosphere-mainnet': [
     { sym: 'LITHO', name: 'Lithosphere' },
@@ -5377,14 +5382,51 @@ function ReceiveScreen({ goBack, initialSym, initialChainId }: { goBack: () => v
   /** The asset being received (drives the QR header + warning). */
   const [asset, setAsset] = useState<{ sym: string; name: string } | null>(preseedAsset);
   /** Active chain — switches the displayed address + QR. */
-  const [chain, setChain] = useState<ReceiveChain>(preseeded ? preseedChain : 'lithosphere-mainnet');
+  const [chain, setChain] = useState<string>(preseeded ? preseedChain : 'lithosphere-mainnet');
+  /* Networks the user added themselves — Makalu, say. They belong in this
+     list like any other network: add the network and its assets can be
+     received; don't add it and neither it nor its assets appear anywhere
+     (client, 2026-12-04). The module is dynamically imported, as everywhere
+     else in this file. */
+  const [addedNets, setAddedNets] = useState<ReceiveNetworkRow[]>([]);
+  const [addedAssets, setAddedAssets] = useState<Record<number, Array<{ sym: string; name: string }>>>({});
+  useEffect(() => {
+    let cancelled = false;
+    void import('./lib/custom-assets').then((m) => {
+      if (cancelled) return;
+      const extra = m.allEvmChains().filter((c) => !RECEIVE_NETWORKS.some((n) => n.chainId === c.chainId));
+      setAddedNets(extra.map((c) => ({ id: `evm:${c.chainId}`, name: c.name, sym: c.nativeSymbol, chainId: c.chainId })));
+      setAddedAssets(Object.fromEntries(extra.map((c) => [
+        c.chainId,
+        [
+          { sym: c.nativeSymbol, name: c.nativeName },
+          ...m.allTokensForChain(c.chainId)
+            .filter((t) => t.symbol.toUpperCase() !== c.nativeSymbol.toUpperCase())
+            .map((t) => ({ sym: t.symbol, name: t.name })),
+        ],
+      ])));
+    }).catch(() => { /* no custom assets — the built-in list stands */ });
+    return () => { cancelled = true; };
+  }, []);
+  const receiveNetworks = useMemo<ReceiveNetworkRow[]>(
+    () => [...RECEIVE_NETWORKS, ...addedNets],
+    [addedNets],
+  );
   const visibleReceiveNetworks = useMemo(
-    () => RECEIVE_NETWORKS.filter((n) => {
+    () => receiveNetworks.filter((n) => {
       const key = networkVisKey(n.chainId ?? 0, n.sym);
       return !hiddenNetworks.has(key);
     }),
-    [hiddenNetworks],
+    [receiveNetworks, hiddenNetworks],
   );
+  /** The assets receivable on a network: the built-in list, or — for a
+   *  network the user added — its native coin plus that chain's tokens. */
+  const assetsForNetwork = (id: string): Array<{ sym: string; name: string }> => {
+    const builtin = RECEIVE_ASSETS[id as ReceiveChain];
+    if (builtin) return builtin;
+    const row = receiveNetworks.find((n) => n.id === id);
+    return (row?.chainId != null ? addedAssets[row.chainId] : undefined) ?? [];
+  };
   // litho1 is the SAME keypair's bech32 form — Lithosphere Mainnet accepts
   // it, so it shows litho1 here, with a small link to the EVM form.
   const isLitho = chain === 'lithosphere-mainnet';
@@ -5509,8 +5551,8 @@ function ReceiveScreen({ goBack, initialSym, initialChainId }: { goBack: () => v
 
   /* ── Step 2: pick asset on that network ── */
   if (step === 'asset') {
-    const assets = RECEIVE_ASSETS[chain];
-    const net = RECEIVE_NETWORKS.find(n => n.id === chain);
+    const assets = assetsForNetwork(chain);
+    const net = receiveNetworks.find(n => n.id === chain);
     const netName = net?.name ?? '';
     return (
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
@@ -5555,10 +5597,10 @@ function ReceiveScreen({ goBack, initialSym, initialChainId }: { goBack: () => v
       <View style={styles.receiveCard}>
         {/* Asset header — what you're receiving + the network. */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'center' }}>
-          <Avatar symbol={asset?.sym ?? RECEIVE_NETWORKS.find(n => n.id === chain)!.sym} color={ASSET_COLORS[(asset?.sym ?? '').toUpperCase()] ?? C.blue} size={34}/>
+          <Avatar symbol={asset?.sym ?? receiveNetworks.find(n => n.id === chain)?.sym ?? ''} color={ASSET_COLORS[(asset?.sym ?? '').toUpperCase()] ?? C.blue} size={34}/>
           <View>
             <Text style={{ color: C.textPrimary, fontSize: 16, fontWeight: '800' }}>{asset?.name ?? ''} <Text style={{ color: C.textMuted, fontWeight: '600' }}>({asset?.sym ?? ''})</Text></Text>
-            <Text style={{ color: C.textMuted, fontSize: 11, fontWeight: '600' }}>on {RECEIVE_NETWORKS.find(n => n.id === chain)?.name}</Text>
+            <Text style={{ color: C.textMuted, fontSize: 11, fontWeight: '600' }}>on {receiveNetworks.find(n => n.id === chain)?.name}</Text>
           </View>
         </View>
         {/* (legacy chain pills hidden — network is chosen in step 1) */}
@@ -5592,7 +5634,7 @@ function ReceiveScreen({ goBack, initialSym, initialChainId }: { goBack: () => v
              : chain === 'bitcoin'   ? 'Bitcoin · mainnet'
              : chain === 'solana'    ? 'Solana · mainnet-beta'
              : chain === 'cosmos'    ? 'Cosmos Hub · cosmoshub-4'
-             : `${RECEIVE_NETWORKS.find(n => n.id === chain)?.name ?? 'EVM'} · EVM mainnet`}
+             : `${receiveNetworks.find(n => n.id === chain)?.name ?? 'EVM'} · EVM mainnet`}
           </Text>
         </View>
 
@@ -5655,7 +5697,7 @@ function ReceiveScreen({ goBack, initialSym, initialChainId }: { goBack: () => v
 
         <View style={styles.warningCard}>
           <Text style={styles.warningCardText}>
-            Only send {asset?.sym ?? 'supported'} on {RECEIVE_NETWORKS.find(n => n.id === chain)?.name} to this address. Sending another asset or chain may result in permanent loss.
+            Only send {asset?.sym ?? 'supported'} on {receiveNetworks.find(n => n.id === chain)?.name} to this address. Sending another asset or chain may result in permanent loss.
           </Text>
         </View>
       </View>
