@@ -661,8 +661,8 @@ interface DisplayAsset {
   chain?: 'solana' | 'cosmos';
   /** Explorer logo, for tokens the app has no icon for. */
   logo?: string;
-  /** Native Lithic asset (Makalu LAX): its native target — not an ERC-20
-   *  address, so never a tokenAddress. View-only: no Send. */
+  /** A Lithic asset (LAX on LITHO mainnet): its native target — not an
+   *  ERC-20 address, so never a tokenAddress. */
   nativeTarget?: string;
   /** No Send for this row yet — Lithic sends ship behind a flag. */
   readOnly?: boolean;
@@ -788,12 +788,10 @@ function heldTokenRows(tokens: HeldToken[], prices: Record<string, number>, list
   return rows;
 }
 
-/** Native LAX on Makalu, read through the native gateway (lib/native-lithic)
- *  — only when the user has added Makalu (700777) as a custom network, at that
- *  network's RPC. A failed read shows as unavailable, never as 0. */
-/** One row per Lithic token the wallet knows and has a network for: LAX on
- *  Lithosphere mainnet (built in) and Makalu's native LAX (only once the user
- *  adds that network).
+/** One row per Lithic token the wallet knows and has a network for — today
+ *  that is LAX on Lithosphere mainnet, which is built in. (A read-only LAX on
+ *  the Makalu testnet used to be listed beside it; removed 2026-12-04 at the
+ *  client's request.)
  *
  *  A Lithic token is not an ERC-20 — its address has no EVM code — so it can
  *  never arrive through the ordinary token path and is read through the
@@ -813,14 +811,14 @@ async function readLithicAssets(address: string): Promise<DisplayAsset[]> {
     ?? custom.customChains().find((c) => c.chainId === token.chainId)?.rpcUrl
     ?? null;
   const tokens: Array<import('./lib/native-lithic').LithicToken> =
-    [lithic.MAINNET_LAX, lithic.NATIVE_LAX].filter((t) => !!rpcFor(t));
+    [lithic.MAINNET_LAX].filter((t) => !!rpcFor(t));
   const reads = await Promise.all(tokens.map(async (token): Promise<DisplayAsset> => {
     const row: DisplayAsset = {
       sym: token.symbol, name: token.name, chainId: token.chainId,
       balance: 0, balanceText: '—', decimals: token.decimals,
       priceUsd: 0, usdValue: 0, color: assetColor(token.symbol), native: false,
       // Sendable once the token allows it and the kill switch is not thrown;
-      // Makalu's LAX stays view-only, its transfers were never authorised.
+      // a token whose transfers were never authorised stays view-only.
       nativeTarget: token.nativeTarget,
       readOnly: !lithic.canSendLithic(token, LITHIC_SENDS_FLAG),
       nativeLabel: lithic.lithicNetworkLabel(token),
@@ -914,7 +912,7 @@ function usePortfolio(address: string, seed?: string[]): PortfolioState {
             return { natives, tokens, chainName: (id: number) => m.getExtEvmChain(id)?.name ?? '' };
           })().catch(() => null),
           fetchEcosystemPrices().catch(() => ({} as Record<string, number>)),
-          // Native Lithic LAX (Makalu added only) — view-only.
+          // Lithic LAX on Lithosphere mainnet.
           readLithicAssets(address).catch(() => [] as DisplayAsset[]),
         ]);
         if (cancelled) return;
@@ -1108,8 +1106,8 @@ function usePortfolio(address: string, seed?: string[]): PortfolioState {
   // listed token) wins — a tap or a Send pick by symbol + network can't land
   // on another contract.
   const displayAssets = useMemo(() => {
-    // Native Lithic LAX doesn't take the EVM LAX's place: a discovered EVM
-    // LAX on Makalu is a different asset and still joins.
+    // The Lithic LAX doesn't take the EVM LAX's place: a discovered ERC-20
+    // LAX is a different asset and still joins.
     const taken = new Set(assets.filter((a) => !a.nativeTarget).map((a) => `${a.chainId}:${a.sym.toUpperCase()}`));
     const extra = (found.address === address ? found.rows : []).filter((r) => {
       const k = `${r.chainId}:${r.sym.toUpperCase()}`;
@@ -2724,7 +2722,7 @@ function HomeScreen({ navigate, onOpenToken }: { navigate: (s: Screen) => void; 
               <View style={styles.rowMid}>
                 <Text style={styles.rowSymbol}>{a.name}</Text>
                 <Text style={styles.rowSub}>{a.readOnly
-                  ? `${a.nativeLabel ?? 'Makalu native'} · ${a.readError ? 'balance unavailable' : 'view only'}`
+                  ? `${a.nativeLabel ?? 'Lithic'} · ${a.readError ? 'balance unavailable' : 'view only'}`
                   : a.priceUsd > 0 ? formatUsd(a.priceUsd) : a.lessKnown ? 'Less known' : '—'}</Text>
               </View>
               <View style={styles.rowRight}>
@@ -4638,7 +4636,7 @@ function SendScreen({ goBack, initialChain, initialSym, initialChainId, initialT
   // is offered only once its chain confirmed its balance and decimals (a
   // wrong decimals value sends the wrong amount).
   const { isVisible, hiddenNetworks } = useHiddenAssets(addr);
-  // View-only rows (native Makalu LAX) can't be sent.
+  // View-only rows (a Lithic token the chain won't move) can't be sent.
   const evmAssets = useMemo(() => assets.filter((a) => a.chainId !== 0 && !a.readOnly && isVisible(a) && (!a.discovered || a.verified)), [assets, isVisible]);
   const coin =
     (selectedKey ? evmAssets.find((a) => assetKeyOf(a) === selectedKey) : undefined)
@@ -5335,6 +5333,11 @@ const RECEIVE_NETWORKS: Array<{ id: ReceiveChain; name: string; sym: string; cha
   { id: 'linea',       name: 'Linea',              sym: 'ETH',  chainId: 59144 },
   { id: 'avalanche',   name: 'Avalanche',          sym: 'AVAX', chainId: 43114 },
 ];
+/** A row in the Receive flow's network step. Built-in rows use their slug id
+ *  (the network icons are keyed by it); a network the user added uses
+ *  `evm:<chainId>`. */
+interface ReceiveNetworkRow { id: string; name: string; sym: string; chainId?: number }
+
 const RECEIVE_ASSETS: Record<ReceiveChain, Array<{ sym: string; name: string }>> = {
   'lithosphere-mainnet': [
     { sym: 'LITHO', name: 'Lithosphere' },
@@ -5379,14 +5382,51 @@ function ReceiveScreen({ goBack, initialSym, initialChainId }: { goBack: () => v
   /** The asset being received (drives the QR header + warning). */
   const [asset, setAsset] = useState<{ sym: string; name: string } | null>(preseedAsset);
   /** Active chain — switches the displayed address + QR. */
-  const [chain, setChain] = useState<ReceiveChain>(preseeded ? preseedChain : 'lithosphere-mainnet');
+  const [chain, setChain] = useState<string>(preseeded ? preseedChain : 'lithosphere-mainnet');
+  /* Networks the user added themselves — Makalu, say. They belong in this
+     list like any other network: add the network and its assets can be
+     received; don't add it and neither it nor its assets appear anywhere
+     (client, 2026-12-04). The module is dynamically imported, as everywhere
+     else in this file. */
+  const [addedNets, setAddedNets] = useState<ReceiveNetworkRow[]>([]);
+  const [addedAssets, setAddedAssets] = useState<Record<number, Array<{ sym: string; name: string }>>>({});
+  useEffect(() => {
+    let cancelled = false;
+    void import('./lib/custom-assets').then((m) => {
+      if (cancelled) return;
+      const extra = m.allEvmChains().filter((c) => !RECEIVE_NETWORKS.some((n) => n.chainId === c.chainId));
+      setAddedNets(extra.map((c) => ({ id: `evm:${c.chainId}`, name: c.name, sym: c.nativeSymbol, chainId: c.chainId })));
+      setAddedAssets(Object.fromEntries(extra.map((c) => [
+        c.chainId,
+        [
+          { sym: c.nativeSymbol, name: c.nativeName },
+          ...m.allTokensForChain(c.chainId)
+            .filter((t) => t.symbol.toUpperCase() !== c.nativeSymbol.toUpperCase())
+            .map((t) => ({ sym: t.symbol, name: t.name })),
+        ],
+      ])));
+    }).catch(() => { /* no custom assets — the built-in list stands */ });
+    return () => { cancelled = true; };
+  }, []);
+  const receiveNetworks = useMemo<ReceiveNetworkRow[]>(
+    () => [...RECEIVE_NETWORKS, ...addedNets],
+    [addedNets],
+  );
   const visibleReceiveNetworks = useMemo(
-    () => RECEIVE_NETWORKS.filter((n) => {
+    () => receiveNetworks.filter((n) => {
       const key = networkVisKey(n.chainId ?? 0, n.sym);
       return !hiddenNetworks.has(key);
     }),
-    [hiddenNetworks],
+    [receiveNetworks, hiddenNetworks],
   );
+  /** The assets receivable on a network: the built-in list, or — for a
+   *  network the user added — its native coin plus that chain's tokens. */
+  const assetsForNetwork = (id: string): Array<{ sym: string; name: string }> => {
+    const builtin = RECEIVE_ASSETS[id as ReceiveChain];
+    if (builtin) return builtin;
+    const row = receiveNetworks.find((n) => n.id === id);
+    return (row?.chainId != null ? addedAssets[row.chainId] : undefined) ?? [];
+  };
   // litho1 is the SAME keypair's bech32 form — Lithosphere Mainnet accepts
   // it, so it shows litho1 here, with a small link to the EVM form.
   const isLitho = chain === 'lithosphere-mainnet';
@@ -5511,8 +5551,8 @@ function ReceiveScreen({ goBack, initialSym, initialChainId }: { goBack: () => v
 
   /* ── Step 2: pick asset on that network ── */
   if (step === 'asset') {
-    const assets = RECEIVE_ASSETS[chain];
-    const net = RECEIVE_NETWORKS.find(n => n.id === chain);
+    const assets = assetsForNetwork(chain);
+    const net = receiveNetworks.find(n => n.id === chain);
     const netName = net?.name ?? '';
     return (
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
@@ -5557,10 +5597,10 @@ function ReceiveScreen({ goBack, initialSym, initialChainId }: { goBack: () => v
       <View style={styles.receiveCard}>
         {/* Asset header — what you're receiving + the network. */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'center' }}>
-          <Avatar symbol={asset?.sym ?? RECEIVE_NETWORKS.find(n => n.id === chain)!.sym} color={ASSET_COLORS[(asset?.sym ?? '').toUpperCase()] ?? C.blue} size={34}/>
+          <Avatar symbol={asset?.sym ?? receiveNetworks.find(n => n.id === chain)?.sym ?? ''} color={ASSET_COLORS[(asset?.sym ?? '').toUpperCase()] ?? C.blue} size={34}/>
           <View>
             <Text style={{ color: C.textPrimary, fontSize: 16, fontWeight: '800' }}>{asset?.name ?? ''} <Text style={{ color: C.textMuted, fontWeight: '600' }}>({asset?.sym ?? ''})</Text></Text>
-            <Text style={{ color: C.textMuted, fontSize: 11, fontWeight: '600' }}>on {RECEIVE_NETWORKS.find(n => n.id === chain)?.name}</Text>
+            <Text style={{ color: C.textMuted, fontSize: 11, fontWeight: '600' }}>on {receiveNetworks.find(n => n.id === chain)?.name}</Text>
           </View>
         </View>
         {/* (legacy chain pills hidden — network is chosen in step 1) */}
@@ -5594,7 +5634,7 @@ function ReceiveScreen({ goBack, initialSym, initialChainId }: { goBack: () => v
              : chain === 'bitcoin'   ? 'Bitcoin · mainnet'
              : chain === 'solana'    ? 'Solana · mainnet-beta'
              : chain === 'cosmos'    ? 'Cosmos Hub · cosmoshub-4'
-             : `${RECEIVE_NETWORKS.find(n => n.id === chain)?.name ?? 'EVM'} · EVM mainnet`}
+             : `${receiveNetworks.find(n => n.id === chain)?.name ?? 'EVM'} · EVM mainnet`}
           </Text>
         </View>
 
@@ -5657,7 +5697,7 @@ function ReceiveScreen({ goBack, initialSym, initialChainId }: { goBack: () => v
 
         <View style={styles.warningCard}>
           <Text style={styles.warningCardText}>
-            Only send {asset?.sym ?? 'supported'} on {RECEIVE_NETWORKS.find(n => n.id === chain)?.name} to this address. Sending another asset or chain may result in permanent loss.
+            Only send {asset?.sym ?? 'supported'} on {receiveNetworks.find(n => n.id === chain)?.name} to this address. Sending another asset or chain may result in permanent loss.
           </Text>
         </View>
       </View>
@@ -8304,10 +8344,11 @@ function NativeAssetScreen({ nativeTarget, goBack }: { nativeTarget: string; goB
         </Text>
         {coin?.readError && <Text style={{ color: C.red, fontSize: 12, marginTop: 4 }}>Couldn’t read the balance: {coin.readError}</Text>}
         <Text style={{ color: C.textMuted, fontSize: 12, lineHeight: 18, marginTop: 10, marginBottom: 16 }}>
-          A native Lithic token on Makalu (testnet). View only — sending native LAX isn’t available in Thanos yet.
-          This is not the older LAX token on Makalu (0x1Cde…4B8d).
+          A Lithic token: it lives behind the native gateway rather than at an ERC-20 address, so it is
+          read here rather than through the ordinary token path. This is not the EVM LAX the price feeds
+          track — that is a different asset.
         </Text>
-        <Row label="Network">Lithosphere Makalu</Row>
+        <Row label="Network">{coin?.nativeLabel ?? '—'}</Row>
         <Row label="Native contract">{`${nativeTarget.slice(0, 8)}…${nativeTarget.slice(-6)}`}</Row>
         <Row label="Read through">Native gateway 0x…f000</Row>
         <Row label="Decimals">{coin?.decimals ?? 18}</Row>

@@ -70,7 +70,10 @@ export interface TokenSpec {
 const DEFAULT_MAKALU_TOKENS: ReadonlyArray<{ symbol: string; address: string }> = [
   { symbol: 'wLITHO', address: '0x599a7E135f1790ae117b4EdDc0422D24Bc766161' },
   { symbol: 'LitBTC', address: '0xC4645CA5411D6E27556780AB4cdd0DF7e609df74' },
-  { symbol: 'LAX',    address: '0x1Cde2Ca6c2ab8622003ebe06e382bC07850d4B8d' },
+  // No LAX: the Lithic LAX on LITHO mainnet is the one Thanos ships, and the
+  // Makalu token at 0x1Cde2Ca6…4B8d was removed on 2026-12-04 (client's
+  // request). An operator who still wants it indexed can set
+  // MAKALU_LEP100_LAX_ADDRESS.
   { symbol: 'JOT',    address: '0xEF2f35f6d0fb7DC9E87b8ca8252AE2E6ffb2a25e' },
   { symbol: 'COLLE',  address: '0x10D4BB600c96e9243E2f50baFED8b2478F25af61' },
   { symbol: 'IMAGE',  address: '0xAcD98E323968647936887aD4934e64B01060727e' },

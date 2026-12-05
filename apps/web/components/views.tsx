@@ -35,8 +35,7 @@ import { bitcoinExplorerUrl } from '../lib/bitcoin';
 import { BookUser, Plus, Trash2, ArrowUpRight, Zap } from 'lucide-react';
 import { TokenDetailModal } from './TokenDetailModal';
 import { NativeAssetModal } from './NativeAssetModal';
-import { useLithicTokens, useNativeLax } from '../lib/native-lax';
-import { NATIVE_LAX } from '@thanos/sdk-core';
+import { useLithicTokens } from '../lib/native-lax';
 import { getHiddenNetworks, toggleNetworkVisibility, ALL_NETWORKS } from '../lib/asset-visibility';
 import * as customAssets from '../lib/custom-assets';
 import { TransactionDetailModal } from './TransactionDetailModal';
@@ -188,10 +187,19 @@ export function MarketView() {
         icon:  q?.image ?? undefined,
       };
     };
-    // Mainnet assets only — Makalu-testnet tokens stay out of the Market
-    // (client 2026-09-24); they remain in TOKENS for the wallet/swap flows.
-    const TESTNET_ONLY = new Set(['LitBTC', 'LitETH', 'JOT', 'FGPT', 'MUSA', 'wLITHO']);
-    const base = TOKENS.filter(t => !TESTNET_ONLY.has(t.sym)).map(t => toRow(t.sym, t.name, t.color));
+    /* Tokens the wallet only knows on Makalu show once the user has added
+       that network, and not before (client 2026-12-04) — the same rule as
+       every other network's assets. Until then the Market is mainnet assets
+       only (client 2026-09-24). BLDR belongs in this set: it has no mainnet
+       deployment in the wallet's catalogs, and it was showing. COLLE, IMAGE
+       and AGII are NOT here — they are real ERC-20s on Ethereum / BSC with
+       live prices, and that is what their Market row is about, not the
+       Makalu deployment. */
+    const MAKALU_ONLY = new Set(['LitBTC', 'LitETH', 'JOT', 'FGPT', 'MUSA', 'wLITHO', 'BLDR']);
+    const makaluAdded = customAssets.allEvmChains().some(c => c.chainId === 700777);
+    const base = TOKENS
+      .filter(t => makaluAdded || !MAKALU_ONLY.has(t.sym))
+      .map(t => toRow(t.sym, t.name, t.color));
     // Display-only mainstream coins — appended once their live quote lands so
     // a row never appears with a fake/placeholder price.
     const extra = MARKET_EXTRA
@@ -273,7 +281,8 @@ export function PortfolioView() {
   /** Token-detail screen — opened by tapping any asset row (with its chain). */
   const [detail, setDetail] = useState<{ sym: string; chainId?: number } | null>(null);
   /** Native Makalu LAX's view-only detail screen. */
-  const [nativeDetail, setNativeDetail] = useState(false);
+  /** The chain of the Lithic row whose detail screen is open, or null. */
+  const [nativeDetail, setNativeDetail] = useState<number | null>(null);
 
   // Balances straight from each chain's RPC — every EVM chain (Lithosphere
   // Mainnet first) with its tokens, plus BTC / SOL / ATOM. (This page used to
@@ -286,7 +295,6 @@ export function PortfolioView() {
       : null;
   const live = useLiveBalances(evmAddress, walletSource);
   // Native Lithic LAX — only with Makalu added as a custom network.
-  const nativeLax = useNativeLax(evmAddress);
   // Every Lithic token, not just Makalu's: LAX on Lithosphere mainnet is the
   // one most holders have.
   const lithicTokens = useLithicTokens(evmAddress);
@@ -383,7 +391,7 @@ export function PortfolioView() {
   return (
     <div className="main-area" style={{ width: '100%' }}>
       {detail && <TokenDetailModal sym={detail.sym} chainId={detail.chainId} onClose={() => setDetail(null)}/>}
-      {nativeDetail && <NativeAssetModal state={nativeLax} onClose={() => setNativeDetail(false)}/>}
+      {nativeDetail !== null && <NativeAssetModal state={lithicTokens.find(r => r.token.chainId === nativeDetail) ?? null} onClose={() => setNativeDetail(null)}/>}
       <div className="page-wrap">
         <div className="page-header">
           <h1 className="page-title">Assets</h1>
@@ -432,9 +440,9 @@ export function PortfolioView() {
                 {coins.map(c => (
                   <tr
                     key={c.key}
-                    onClick={() => c.readOnly ? setNativeDetail(true) : setDetail({ sym: c.sym, chainId: c.chainId })}
+                    onClick={() => c.readOnly ? setNativeDetail(c.chainId ?? null) : setDetail({ sym: c.sym, chainId: c.chainId })}
                     tabIndex={0}
-                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (c.readOnly) setNativeDetail(true); else setDetail({ sym: c.sym, chainId: c.chainId }); } }}
+                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (c.readOnly) setNativeDetail(c.chainId ?? null); else setDetail({ sym: c.sym, chainId: c.chainId }); } }}
                     style={{ cursor: 'pointer' }}
                   >
                     <td>

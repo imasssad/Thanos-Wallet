@@ -84,26 +84,16 @@ export interface LithicToken {
   readonly transferEnabled: boolean;
 }
 
-/** Native LAX on Makalu. Keyed by chain + execution profile + native target,
- *  never by symbol: the historical EVM LAX (0x1Cde2Ca6…4B8d) is a different
- *  asset and keeps its own ERC-20 reader. */
-export const NATIVE_LAX = {
-  kind: 'LITHIC_FT',
-  chainId: MAKALU_CHAIN_ID,
-  executionProfile: 'lithovm-native-v12-makalu',
-  nativeTarget: '0x5803af8a82a8ecfb6d6a3b3d64814807b59d09ed',
-  gateway: NATIVE_LITHIC_GATEWAY,
-  name: 'Lithosphere Algorithmic',
-  symbol: 'LAX',
-  decimals: 18,
-  balanceTransport: 'gateway-eth-call-lval-v1',
-  // Makalu is a testnet whose execution workflow Litho never authorised;
-  // mainnet is the one that can send.
-  transferEnabled: false,
-} as const;
-
-/** LAX on LITHO mainnet — the first Lithic token on mainnet, and a different
- *  asset again from both the Makalu native LAX above and the EVM LAX. */
+/** LAX on LITHO mainnet — the Lithic LAX, and the only one the wallet ships.
+ *  Keyed by chain + execution profile + native target, never by symbol: the
+ *  EVM LAX (0xbd79b7db… on Ethereum and its BSC/Base counterparts) is a
+ *  different asset and keeps its own ERC-20 reader.
+ *
+ *  There was also a native LAX on the Makalu testnet (0x5803af8a…), read-only,
+ *  carried here while mainnet was not yet available. Mainnet replaced it in
+ *  November and the client asked for the testnet one to go (2026-12-04): a
+ *  wallet that shows two assets both called LAX, one of them on a testnet,
+ *  is a wallet that can lose someone's money. Don't add it back. */
 export const MAINNET_LAX = {
   kind: 'LITHIC_FT',
   chainId: LITHO_MAINNET_CHAIN_ID,
@@ -118,7 +108,7 @@ export const MAINNET_LAX = {
 } as const;
 
 /** Every Lithic token the wallet ships with, by chain. */
-export const KNOWN_LITHIC_TOKENS: readonly LithicToken[] = [MAINNET_LAX, NATIVE_LAX];
+export const KNOWN_LITHIC_TOKENS: readonly LithicToken[] = [MAINNET_LAX];
 
 export function knownLithicTokens(chainId: number): LithicToken[] {
   return KNOWN_LITHIC_TOKENS.filter((t) => t.chainId === chainId);
@@ -366,7 +356,7 @@ function rpcClient({ rpcUrl, fetchImpl, timeoutMs = 15_000 }: NativeReadOptions)
 }
 
 export interface NativeLaxBalance {
-  chainId: typeof MAKALU_CHAIN_ID;
+  chainId: number;
   nativeTarget: string;
   owner: string;
   /** The one block every field was read at (decimal). */
@@ -394,17 +384,6 @@ export interface LithicSendPreflight {
   recipientFrozen: boolean;
   /** Null when everything checks out, else why the send would fail. */
   blockedReason: string | null;
-}
-
-/** Read native LAX metadata and `owner`'s balance at one block. Throws on any
- *  RPC failure, wrong chain or metadata mismatch — a failed read must never
- *  be shown as a zero balance.
- *
- *  Kept for the Makalu callers that predate mainnet; `readLithicBalance` is
- *  the one to use for a given token. */
-export async function readNativeLaxBalance(owner: string, options: NativeReadOptions): Promise<NativeLaxBalance> {
-  const read = await readLithicBalance(owner, NATIVE_LAX, options);
-  return { ...read, chainId: MAKALU_CHAIN_ID } as NativeLaxBalance;
 }
 
 /** Read `token`'s metadata and `owner`'s balance at one block, on whichever

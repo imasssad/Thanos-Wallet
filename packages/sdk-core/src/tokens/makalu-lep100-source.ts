@@ -52,7 +52,10 @@ export const MAKALU_LEP100_SOURCE: MakaluLep100SourceConfig = {
     //   - Added LitBTC (previously missing from the seed list).
     { symbol: 'wLITHO', name: 'Wrapped LITHO',       decimals: 18, totalSupply: '1000000000', address: '0x599a7E135f1790ae117b4EdDc0422D24Bc766161', verified: true },
     { symbol: 'LitBTC', name: 'Lithosphere Bitcoin', decimals: 18, totalSupply: '21000000',   address: '0xC4645CA5411D6E27556780AB4cdd0DF7e609df74', verified: true },
-    { symbol: 'LAX',    name: 'LAX Token',           decimals: 18, totalSupply: '10000000000', address: '0x1Cde2Ca6c2ab8622003ebe06e382bC07850d4B8d', verified: true },
+    // LAX is deliberately NOT in this list. The Lithic LAX on LITHO mainnet
+    // is the LAX Thanos ships (clients/native-lithic.ts); the Makalu token at
+    // 0x1Cde2Ca6…4B8d was removed on 2026-12-04 at the client's request, so
+    // nothing offers a testnet asset under the same name. Don't add it back.
     { symbol: 'JOT',    name: 'JOT Token',           decimals: 18, totalSupply: '1000000000', address: '0xEF2f35f6d0fb7DC9E87b8ca8252AE2E6ffb2a25e', verified: true },
     { symbol: 'COLLE',  name: 'Colle AI',            decimals: 18, totalSupply: '5000000000', address: '0x10D4BB600c96e9243E2f50baFED8b2478F25af61', verified: true },
     { symbol: 'IMAGE',  name: 'Imagen Network',      decimals: 18, totalSupply: '10000000000', address: '0xAcD98E323968647936887aD4934e64B01060727e', verified: true },

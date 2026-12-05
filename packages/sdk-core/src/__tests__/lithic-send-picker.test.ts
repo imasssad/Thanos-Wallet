@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  MAINNET_LAX, NATIVE_LAX, lithicCoinId, lithicCoinLabel, lithicTokenForCoinId,
+  MAINNET_LAX, MAKALU_CHAIN_ID, lithicCoinId, lithicCoinLabel, lithicTokenForCoinId,
   sendableLithicTokens, isLithicCoinId,
 } from '../clients/native-lithic';
 
@@ -11,12 +11,13 @@ import {
  * wrong "LAX" would send real money to a different asset.
  */
 describe('choosing a Lithic asset in a send picker', () => {
-  it('offers mainnet LAX and withholds the testnet token that cannot send', () => {
+  it('offers mainnet LAX and nothing on the testnet', () => {
     const main = sendableLithicTokens(MAINNET_LAX.chainId);
     expect(main.map((t) => t.symbol)).toEqual(['LAX']);
     expect(main[0].nativeTarget).toBe(MAINNET_LAX.nativeTarget);
-    // Makalu's LAX is transferEnabled: false — it must never be offered.
-    expect(sendableLithicTokens(NATIVE_LAX.chainId)).toEqual([]);
+    // Makalu carries no Lithic token at all (the testnet LAX was removed,
+    // 2026-12-04), so the picker has nothing to offer there.
+    expect(sendableLithicTokens(MAKALU_CHAIN_ID)).toEqual([]);
     // Nor anything on a chain with no Lithic token at all.
     expect(sendableLithicTokens(1)).toEqual([]);
   });
@@ -35,7 +36,7 @@ describe('choosing a Lithic asset in a send picker', () => {
     expect(lithicTokenForCoinId(MAINNET_LAX.chainId, 'LAX')).toBeNull();
     expect(lithicCoinLabel('LAX')).toBe('LAX');
     // …and the Lithic id must not resolve on a chain that lacks the token.
-    expect(lithicTokenForCoinId(NATIVE_LAX.chainId, lithicCoinId('LAX'))).toBeNull();
+    expect(lithicTokenForCoinId(MAKALU_CHAIN_ID, lithicCoinId('LAX'))).toBeNull();
     expect(lithicTokenForCoinId(MAINNET_LAX.chainId, lithicCoinId('NOPE'))).toBeNull();
   });
 

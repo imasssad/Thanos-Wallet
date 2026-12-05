@@ -40,7 +40,7 @@ import { byLargestAmount, describeQuoteFailure, describePartialFailure } from '@
 import { refreshSwapProviders } from '../../lib/swap-providers';
 import { quantt, quanttSignIn, quanttBindWithdrawalAddress, forgetQuanttSession } from './quantt';
 import {
-  loadCustomAssets, customChains, customTokens, allEvmChains,
+  loadCustomAssets, customChains, customTokens, allEvmChains, allTokensForChain,
   addCustomChain, addCustomToken, removeCustomChain, removeCustomToken,
   probeChainId, probeErc20, type CustomChain, type CustomToken,
 } from '../../lib/custom-assets';
@@ -3076,7 +3076,7 @@ function HomeScreen({
             <div className="row-mid">
               <div className="row-name">{a.name}</div>
               <div className="row-sub">{a.readOnly
-                ? `${a.nativeLabel ?? 'Makalu native'} · ${a.readError ? 'balance unavailable' : 'view only'}`
+                ? `${a.nativeLabel ?? 'Lithic'} · ${a.readError ? 'balance unavailable' : 'view only'}`
                 : a.priceUsd > 0 ? formatUsd(a.priceUsd) : '—'}</div>
             </div>
             <div className="row-right">
@@ -4080,7 +4080,7 @@ function TokenDetailModal({ sym, chainId, onClose, onSend, onReceive }: {
   );
 }
 
-/** Native Lithic asset (Makalu LAX) — read through the native gateway and
+/** A Lithic asset's detail (LAX on LITHO mainnet) — read through the gateway and
  *  view-only: no Send, no price chart (the LAX market data belongs to the
  *  older EVM token, a different asset). */
 function NativeAssetModal({ nativeTarget, onClose }: { nativeTarget: string; onClose: () => void }) {
@@ -4101,10 +4101,11 @@ function NativeAssetModal({ nativeTarget, onClose }: { nativeTarget: string; onC
         </div>
         {coin?.readError && <div style={{ fontSize: 14, color: '#f87171', marginTop: 4 }}>Couldn’t read the balance: {coin.readError}</div>}
         <div style={{ fontSize: 14, color: 'var(--text-muted)', margin: '10px 0 14px', lineHeight: 1.5 }}>
-          A native Lithic token on Makalu (testnet). View only — sending native LAX isn’t available in Thanos yet.
-          This is not the older LAX token on Makalu (0x1Cde…4B8d).
+          A Lithic token: it lives behind the native gateway rather than at an ERC-20 address, so it is
+          read here rather than through the ordinary token path. This is not the EVM LAX the price feeds
+          track — that is a different asset.
         </div>
-        <Row label="Network">Lithosphere Makalu</Row>
+        <Row label="Network">{coin?.nativeLabel ?? '—'}</Row>
         <Row label="Native contract"><HiAddr value={nativeTarget} head={6} tail={6}/></Row>
         <Row label="Read through">Native gateway 0x…f000</Row>
         <Row label="Decimals">{coin?.decimals ?? 18}</Row>
@@ -4204,8 +4205,8 @@ function SendModal({ onClose, initialChain, initialCoin, initialChainId, initial
   // The EVM pill's asset list: EVM balances only. The portfolio also carries
   // BTC/SOL/ATOM rows (no chainId) — those have their own pills, and picking
   // one here would route a send through the EVM path. Rows the portfolio
-  // marked read-only can't be sent: that is Makalu's LAX, whose transfers the
-  // chain never authorised, and any Lithic token with the kill switch off.
+  // marked read-only can't be sent: a Lithic token whose transfers the chain
+  // never authorised, or any Lithic token with the kill switch off.
   const coins = useMemo(() => allCoins.filter(c => c.chainId != null && !c.readOnly), [allCoins]);
   const seed = useWalletSeed();
   const [chain, setChain] = useState<ExtSendChain>(initialChain ?? 'evm');
@@ -4436,50 +4437,74 @@ function SendModal({ onClose, initialChain, initialCoin, initialChainId, initial
 }
 
 /* SafePal receive: pick network -> pick asset -> address + QR. */
-type ExtChain =
-  | 'evm' | 'btc' | 'sol' | 'atom'
-  | 'ethereum' | 'bsc' | 'polygon' | 'base' | 'arbitrum' | 'linea' | 'optimism' | 'avalanche';
-const EXT_NETWORKS: Array<{ id: ExtChain; name: string; sym: string }> = [
-  { id: 'evm',  name: 'Lithosphere',        sym: 'LITHO' },
-  { id: 'btc',  name: 'Bitcoin',            sym: 'BTC'   },
-  { id: 'sol',  name: 'Solana',             sym: 'SOL'   },
-  { id: 'atom', name: 'Cosmos Hub',         sym: 'ATOM'  },
-  // External EVM — all share the wallet's single 0x address.
-  { id: 'ethereum',  name: 'Ethereum',  sym: 'ETH'  },
-  { id: 'bsc',       name: 'BNB Chain', sym: 'BNB'  },
-  { id: 'polygon',   name: 'Polygon',   sym: 'POL'  },
-  { id: 'base',      name: 'Base',      sym: 'ETH'  },
-  { id: 'arbitrum',  name: 'Arbitrum',  sym: 'ETH'  },
-  { id: 'optimism',  name: 'Optimism',  sym: 'ETH'  },
-  { id: 'linea',     name: 'Linea',     sym: 'ETH'  },
-  { id: 'avalanche', name: 'Avalanche', sym: 'AVAX' },
-];
-const EXT_ASSETS: Record<ExtChain, Array<{ sym: string; name: string }>> = {
-  evm:  [
-    { sym: 'LITHO',  name: 'Lithosphere' },
-    { sym: 'LAX',    name: 'Lithosphere Algorithmic' },
-    { sym: 'LitBTC', name: 'Bitcoin (wrapped)' },
-    { sym: 'JOT',    name: 'Jot Art' },
-    { sym: 'COLLE',  name: 'Colle AI' },
-    { sym: 'IMAGE',  name: 'Imagen Network' },
-    { sym: 'MUSA',   name: 'Mansa AI' },
-  ],
-  btc:  [{ sym: 'BTC',  name: 'Bitcoin' }],
-  sol:  [{ sym: 'SOL',  name: 'Solana' }],
-  atom: [{ sym: 'ATOM', name: 'Cosmos Hub' }],
-  ethereum:  [{ sym: 'ETH',  name: 'Ethereum' },     { sym: 'USDT', name: 'Tether USD' }, { sym: 'USDC', name: 'USD Coin' }],
-  bsc:       [{ sym: 'BNB',  name: 'BNB' },           { sym: 'USDT', name: 'Tether USD' }, { sym: 'USDC', name: 'USD Coin' }],
-  polygon:   [{ sym: 'POL',  name: 'Polygon' },       { sym: 'USDT', name: 'Tether USD' }, { sym: 'USDC', name: 'USD Coin' }],
-  base:      [{ sym: 'ETH',  name: 'Ether (Base)' },  { sym: 'USDC', name: 'USD Coin' }],
-  arbitrum:  [{ sym: 'ETH',  name: 'Ether (Arbitrum)' }, { sym: 'USDT', name: 'Tether USD' }, { sym: 'USDC', name: 'USD Coin' }],
-  linea:     [{ sym: 'ETH',  name: 'Ether (Linea)' }],
-  optimism:  [{ sym: 'ETH',  name: 'Ether (Optimism)' }, { sym: 'USDT', name: 'Tether USD' }, { sym: 'USDC', name: 'USD Coin' }],
-  avalanche: [{ sym: 'AVAX', name: 'Avalanche' },     { sym: 'USDT', name: 'Tether USD' }, { sym: 'USDC', name: 'USD Coin' }],
-};
+
+/** A row in the Receive sheet's network step. `kind` is what decides which
+ *  address is shown; `chainId` names the EVM chain for the asset list. */
+interface ExtReceiveNetwork {
+  id:       string;
+  name:     string;
+  sym:      string;
+  kind:     'evm' | 'btc' | 'sol' | 'atom';
+  chainId?: number;
+}
+
+/** Every network the wallet can receive on, built from the live chain list
+ *  rather than a hard-coded one: a network the user adds themselves (Makalu,
+ *  say) appears here like any other, with its own assets, and a network they
+ *  have not added does not appear at all (client, 2026-12-04). Order keeps
+ *  Lithosphere first and the single-asset chains next, as before. */
+function extReceiveNetworks(): ExtReceiveNetwork[] {
+  const evm = allEvmChains().map((c): ExtReceiveNetwork => ({
+    id: `evm:${c.chainId}`, name: c.name, sym: c.nativeSymbol, kind: 'evm', chainId: c.chainId,
+  }));
+  const litho = evm.filter((n) => n.chainId === LITHO_MAINNET_ID);
+  const rest  = evm.filter((n) => n.chainId !== LITHO_MAINNET_ID);
+  return [
+    ...litho,
+    { id: 'btc',  name: 'Bitcoin',    sym: 'BTC',  kind: 'btc'  },
+    { id: 'sol',  name: 'Solana',     sym: 'SOL',  kind: 'sol'  },
+    { id: 'atom', name: 'Cosmos Hub', sym: 'ATOM', kind: 'atom' },
+    ...rest,
+  ];
+}
+
+/** The assets a network can receive: its native coin, then whatever that
+ *  chain's catalog holds — built-in tokens, ones the user added, ones the
+ *  wallet discovered. Lithosphere mainnet also carries the Lithic LAX, which
+ *  is in no ERC-20 catalog because it lives behind the gateway.
+ *
+ *  This list used to be hard-coded and named Makalu's tokens (LitBTC, JOT,
+ *  COLLE, IMAGE, MUSA) under Lithosphere, so a user was offered testnet
+ *  assets whether or not they had that network. */
+function extAssetsFor(net: ExtReceiveNetwork): Array<{ sym: string; name: string }> {
+  if (net.kind === 'btc')  return [{ sym: 'BTC',  name: 'Bitcoin' }];
+  if (net.kind === 'sol')  return [{ sym: 'SOL',  name: 'Solana' }];
+  if (net.kind === 'atom') return [{ sym: 'ATOM', name: 'Cosmos Hub' }];
+  const chain = allEvmChains().find((c) => c.chainId === net.chainId);
+  const out: Array<{ sym: string; name: string }> = chain
+    ? [{ sym: chain.nativeSymbol, name: chain.nativeName }]
+    : [{ sym: net.sym, name: net.name }];
+  if (net.chainId === LITHO_MAINNET_ID) out.push({ sym: 'LAX', name: 'Lithosphere Algorithmic' });
+  const seen = new Set(out.map((a) => a.sym.toUpperCase()));
+  for (const t of allTokensForChain(net.chainId ?? 0)) {
+    const sym = t.symbol.toUpperCase();
+    if (seen.has(sym)) continue;
+    seen.add(sym);
+    out.push({ sym: t.symbol, name: t.name });
+  }
+  return out;
+}
 
 function ReceiveModal({ onClose, address }: { onClose: () => void; address: string }) {
   const seed = useWalletSeed();
-  const [chain, setChain] = useState<ExtChain>('evm');
+  const networks = useMemo(() => extReceiveNetworks(), []);
+  const [chain, setChain] = useState<string>(`evm:${LITHO_MAINNET_ID}`);
+  /** The selected row (falls back to the first if a custom network was
+   *  removed while the sheet was open). */
+  const net  = networks.find((n) => n.id === chain) ?? networks[0];
+  const kind = net.kind;
+  /** Lithosphere mainnet shows litho1… first, with 0x as the alternate. */
+  const isLitho = net.chainId === LITHO_MAINNET_ID;
   const [step, setStep]   = useState<'network' | 'asset' | 'qr'>('network');
   const [asset, setAsset] = useState<{ sym: string; name: string } | null>(null);
   const [copied, setCopied]   = useState(false);
@@ -4503,22 +4528,22 @@ function ReceiveModal({ onClose, address }: { onClose: () => void; address: stri
     let cancelled = false;
     // A raw-key wallet is EVM-only — no BTC/SOL/Cosmos derivation.
     if (isPrivateKeyWallet(seed)) return;
-    if (chain === 'btc' && !btcAddr && seed.length) {
+    if (kind === 'btc' && !btcAddr && seed.length) {
       void import('../../lib/bitcoin').then(m => { if (!cancelled) setBtcAddr(m.getBitcoinAddress(seed.join(' '))); })
         .catch(() => { if (!cancelled) setBtcAddr(''); });
     }
     // O-01 (H-1 residual, non-signing): both addresses come from the
     // offscreen signer's cache, not derived from `seed` here.
-    if (chain === 'sol' && !solAddr && seed.length) {
+    if (kind === 'sol' && !solAddr && seed.length) {
       void import('./offscreen-sign').then(m => m.getSolanaAddressFromSigner())
         .then(a => { if (!cancelled) setSolAddr(a); }).catch(() => { if (!cancelled) setSolAddr(''); });
     }
-    if (chain === 'atom' && !atomAddr && seed.length) {
+    if (kind === 'atom' && !atomAddr && seed.length) {
       void import('./offscreen-sign').then(m => m.getCosmosAddressFromSigner())
         .then(a => { if (!cancelled) setAtomAddr(a); }).catch(() => { if (!cancelled) setAtomAddr(''); });
     }
     return () => { cancelled = true; };
-  }, [chain, seed, btcAddr, solAddr, atomAddr]);
+  }, [kind, seed, btcAddr, solAddr, atomAddr]);
 
   // Reset dual-format toggle when switching chains.
   useEffect(() => { setShowAlt(false); }, [chain]);
@@ -4526,20 +4551,19 @@ function ReceiveModal({ onClose, address }: { onClose: () => void; address: stri
   // Live balance for the active non-EVM chain.
   useEffect(() => {
     setChainBalance('');
-    if (chain === 'evm') return;
-    // External EVM chains are shown on the dashboard; the Receive sheet just
-    // shows the 0x address + QR (don't mis-route to the cosmos reader).
-    if (chain !== 'btc' && chain !== 'sol' && chain !== 'atom') return;
-    const addr = chain === 'btc' ? btcAddr : chain === 'sol' ? solAddr : atomAddr;
+    // EVM chains are shown on the dashboard; the Receive sheet just shows the
+    // 0x address + QR (don't mis-route to the cosmos reader).
+    if (kind === 'evm') return;
+    const addr = kind === 'btc' ? btcAddr : kind === 'sol' ? solAddr : atomAddr;
     if (!addr) return;
     let cancelled = false;
     void (async () => {
       try {
-        if (chain === 'btc') {
+        if (kind === 'btc') {
           const m = await import('../../lib/bitcoin');
           const b = await m.getBitcoinBalance(addr);
           if (!cancelled) setChainBalance(`${b} BTC`);
-        } else if (chain === 'sol') {
+        } else if (kind === 'sol') {
           const m = await import('../../lib/solana');
           const b = await m.getSolanaBalance(addr);
           if (!cancelled) setChainBalance(`${b} SOL`);
@@ -4551,14 +4575,15 @@ function ReceiveModal({ onClose, address }: { onClose: () => void; address: stri
       } catch { if (!cancelled) setChainBalance('—'); }
     })();
     return () => { cancelled = true; };
-  }, [chain, btcAddr, solAddr, atomAddr]);
+  }, [kind, btcAddr, solAddr, atomAddr]);
 
   const displayed =
-    chain === 'evm'  ? (lithoAddr && !showAlt ? lithoAddr : address)
-    : chain === 'btc'  ? btcAddr
-    : chain === 'sol'  ? solAddr
-    : chain === 'atom' ? atomAddr
-    : address;  // external EVM (Ethereum/BNB/Polygon/…) → the 0x address
+    isLitho            ? (lithoAddr && !showAlt ? lithoAddr : address)
+    : kind === 'btc'   ? btcAddr
+    : kind === 'sol'   ? solAddr
+    : kind === 'atom'  ? atomAddr
+    : address;  // every other EVM chain (Ethereum/BNB/Polygon/…, and any the
+                // user added) → the same 0x address
 
   // Real QR — drawn lazily for whatever address is in view.
   useEffect(() => {
@@ -4598,8 +4623,8 @@ function ReceiveModal({ onClose, address }: { onClose: () => void; address: stri
     return (
       <Modal title="Select network" onClose={onClose}>
         <div className="modal-body" style={{ padding: '4px 0' }}>
-          {EXT_NETWORKS.map((n, i) => (
-            <button key={n.id} onClick={() => { setChain(n.id); setShowAlt(false); setAsset(null); setStep('asset'); }} style={rowBtn(i < EXT_NETWORKS.length - 1)}>
+          {networks.map((n, i) => (
+            <button key={n.id} onClick={() => { setChain(n.id); setShowAlt(false); setAsset(null); setStep('asset'); }} style={rowBtn(i < networks.length - 1)}>
               <TokenAvatar sym={n.sym} color="var(--blue, #3b7af7)" />
               <span style={{ flex: 1, textAlign: 'left', fontWeight: 600 }}>{n.name}</span>
               <span style={{ color: 'var(--text-muted)' }}>›</span>
@@ -4611,8 +4636,8 @@ function ReceiveModal({ onClose, address }: { onClose: () => void; address: stri
   }
   /* Step 2: pick asset */
   if (step === 'asset') {
-    const assets = EXT_ASSETS[chain];
-    const netName = EXT_NETWORKS.find(n => n.id === chain)?.name ?? '';
+    const assets = extAssetsFor(net);
+    const netName = net.name;
     return (
       <Modal title="Select asset" onClose={onClose}>
         <div className="modal-body" style={{ padding: '4px 0' }}>
@@ -4640,10 +4665,10 @@ function ReceiveModal({ onClose, address }: { onClose: () => void; address: stri
         <button onClick={() => setStep('asset')} style={{ ...backLink, marginBottom: 8 }}>‹ Back</button>
         {/* Asset header — what you're receiving + the network. */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          <TokenAvatar sym={asset?.sym ?? EXT_NETWORKS.find(n => n.id === chain)!.sym} color="var(--blue, #3b7af7)" />
+          <TokenAvatar sym={asset?.sym ?? net.sym} color="var(--blue, #3b7af7)" />
           <div style={{ textAlign: 'left' }}>
             <div style={{ fontSize: 17, fontWeight: 700 }}>{asset?.name} <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>({asset?.sym})</span></div>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>on {EXT_NETWORKS.find(n => n.id === chain)?.name}</div>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>on {net.name}</div>
           </div>
         </div>
 
@@ -4654,12 +4679,12 @@ function ReceiveModal({ onClose, address }: { onClose: () => void; address: stri
             : <span style={{ fontSize: 14, color: '#666' }}>{displayed ? 'Generating QR…' : 'Loading…'}</span>}
         </div>
 
-        {chain !== 'evm' && chainBalance && (
+        {kind !== 'evm' && chainBalance && (
           <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', marginTop: 8 }}>
             Balance: {chainBalance}
           </div>
         )}
-        {chain === 'evm' && lithoAddr && showAlt && (
+        {isLitho && lithoAddr && showAlt && (
           <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)', marginTop: 8 }}>EVM address</div>
         )}
         <div className="addr-box" style={{ wordBreak: 'break-all', marginTop: 8, fontSize: 13 }}>
@@ -4668,7 +4693,7 @@ function ReceiveModal({ onClose, address }: { onClose: () => void; address: stri
         <button className="btn-primary" onClick={copy} disabled={!displayed}>{copied ? '✓ Copied' : 'Copy address'}</button>
         {/* Lithosphere: litho1… is the address (client 2026-10-15: "make litho1
             first class"); the 0x form is only a secondary option. */}
-        {chain === 'evm' && lithoAddr && (
+        {isLitho && lithoAddr && (
           <button type="button" onClick={() => { setShowAlt(v => !v); setCopied(false); }} style={{
             background: 'transparent', border: 'none', cursor: 'pointer', padding: '6px 2px 0',
             fontSize: 14, fontWeight: 600, color: 'var(--text-muted)', textDecoration: 'underline',
@@ -4677,7 +4702,7 @@ function ReceiveModal({ onClose, address }: { onClose: () => void; address: stri
           </button>
         )}
         <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 8, lineHeight: 1.4 }}>
-          Only send <strong style={{ color: 'var(--text-secondary)' }}>{asset?.sym ?? 'supported'}</strong> on {EXT_NETWORKS.find(n => n.id === chain)?.name} to this address. Sending another asset or chain may result in lost funds.
+          Only send <strong style={{ color: 'var(--text-secondary)' }}>{asset?.sym ?? 'supported'}</strong> on {net.name} to this address. Sending another asset or chain may result in lost funds.
         </div>
       </div>
     </Modal>

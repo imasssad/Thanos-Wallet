@@ -11,7 +11,7 @@ import { describe, it, expect } from 'vitest';
 import { id } from 'ethers';
 import {
   LITHO_MAINNET_CHAIN_ID,
-  NATIVE_LAX,
+  MAKALU_CHAIN_ID,
   NATIVE_LAX_MAINNET,
   NATIVE_LITHIC_GATEWAY,
   confirmsNativeTransfer,
@@ -44,12 +44,27 @@ const transferValues = (from: string, to: string, amount: bigint) =>
     { type: 'u256', value: amount },
   ]);
 
+/** The Makalu testnet LAX, no longer shipped (2026-12-04 — the client asked
+ *  for the Lithic LAX only). A fixture for the cases that need a Lithic token
+ *  from another chain, or one whose transfers were never authorised. */
+const UNSHIPPED_MAKALU_LAX = {
+  kind: 'LITHIC_FT',
+  chainId: MAKALU_CHAIN_ID,
+  nativeTarget: '0x5803af8a82a8ecfb6d6a3b3d64814807b59d09ed',
+  gateway: NATIVE_LITHIC_GATEWAY,
+  name: 'Lithosphere Algorithmic',
+  symbol: 'LAX',
+  decimals: 18,
+  transferEnabled: false,
+} as const;
+
 describe('mainnet native LAX', () => {
-  it('is a separate asset from Makalu native LAX, keyed by chain and target', () => {
+  it('is the only Lithic token the wallet ships, keyed by chain and target', () => {
     expect(NATIVE_LAX_MAINNET.chainId).toBe(9005);
-    expect(NATIVE_LAX_MAINNET.nativeTarget).not.toBe(NATIVE_LAX.nativeTarget);
+    expect(NATIVE_LAX_MAINNET.nativeTarget).not.toBe(UNSHIPPED_MAKALU_LAX.nativeTarget);
     expect(nativeLithicTokensFor(LITHO_MAINNET_CHAIN_ID)).toEqual([NATIVE_LAX_MAINNET]);
-    expect(nativeLithicTokensFor(700777)).toEqual([NATIVE_LAX]);
+    // Makalu's LAX was removed: the testnet carries no Lithic token now.
+    expect(nativeLithicTokensFor(MAKALU_CHAIN_ID)).toEqual([]);
     expect(nativeLithicTokensFor(1)).toEqual([]);
   });
 
@@ -126,13 +141,11 @@ describe('reading a gateway transaction for the signing screen', () => {
 });
 
 describe('sending', () => {
-  it('is enabled for mainnet LAX and still disabled for Makalu', () => {
+  it('is enabled for mainnet LAX, and refused for a token without an authorised path', () => {
     // Mainnet is on: the vendor documented the send workflow and the owner
-    // authorised it. Makalu is not: those docs cover mainnet only, so the
-    // testnet path stays read-only until something authorises it.
+    // authorised it. A token flagged otherwise must never build a transfer.
     expect(NATIVE_LAX_MAINNET.transferEnabled).toBe(true);
-    expect(NATIVE_LAX.transferEnabled).toBe(false);
-    expect(() => encodeNativeTransfer(NATIVE_LAX, RECIPIENT, 1n)).toThrow(/not enabled/);
+    expect(() => encodeNativeTransfer(UNSHIPPED_MAKALU_LAX, RECIPIENT, 1n)).toThrow(/not enabled/);
   });
 
   it('builds a gateway transaction with value 0', () => {
@@ -158,7 +171,7 @@ describe('confirming a transfer from the gateway log', () => {
     const logs = [gatewayLog([{ contract: LAX, name: 'Transfer', values: transferValues(HOLDER, RECIPIENT, 5n) }])];
     expect(confirmsNativeTransfer(logs, NATIVE_LAX_MAINNET, HOLDER, RECIPIENT)).toBe(true);
     expect(confirmsNativeTransfer(logs, NATIVE_LAX_MAINNET, RECIPIENT, HOLDER)).toBe(false);
-    expect(confirmsNativeTransfer(logs, NATIVE_LAX, HOLDER, RECIPIENT)).toBe(false); // other chain's token
+    expect(confirmsNativeTransfer(logs, UNSHIPPED_MAKALU_LAX, HOLDER, RECIPIENT)).toBe(false); // other chain's token
   });
 
   it('is false when the log says nothing about a transfer, since a failure emits no log at all', () => {
@@ -245,7 +258,7 @@ describe('preparing a mainnet send', () => {
 
   it('still refuses a token whose sending is disabled, before any RPC call', async () => {
     const { seen, options } = rpc();
-    await expect(prepareNativeTransfer(NATIVE_LAX, HOLDER, RECIPIENT, 1n, options)).rejects.toThrow(/not enabled/);
+    await expect(prepareNativeTransfer(UNSHIPPED_MAKALU_LAX, HOLDER, RECIPIENT, 1n, options)).rejects.toThrow(/not enabled/);
     expect(seen).toEqual([]);
   });
 });

@@ -22,7 +22,7 @@ import {
   LITHIC_LOG_TOPIC,
   LITHO_MAINNET_CHAIN_ID,
   MAINNET_LAX,
-  NATIVE_LAX,
+  MAKALU_CHAIN_ID,
   NATIVE_LITHIC_GATEWAY,
   decodeLithicCall,
   describeLithicTransfer,
@@ -68,16 +68,33 @@ describe('the documents’ wire vectors', () => {
   });
 });
 
+/** The Makalu testnet LAX, removed from the wallet on 2026-12-04 (the client
+ *  asked for the Lithic LAX only). Kept here as a fixture for the cases that
+ *  need a Lithic token this wallet does NOT ship: another chain's token, and
+ *  one whose transfers were never authorised. Do not export it. */
+const UNSHIPPED_MAKALU_LAX = {
+  kind: 'LITHIC_FT',
+  chainId: MAKALU_CHAIN_ID,
+  nativeTarget: '0x5803af8a82a8ecfb6d6a3b3d64814807b59d09ed',
+  gateway: NATIVE_LITHIC_GATEWAY,
+  name: 'Lithosphere Algorithmic',
+  symbol: 'LAX',
+  decimals: 18,
+  transferEnabled: false,
+} as const;
+
 describe('known tokens', () => {
-  it('ships mainnet LAX at the documented address, and keeps Makalu separate', () => {
+  it('ships mainnet LAX at the documented address, and nothing on Makalu', () => {
     expect(MAINNET_LAX.nativeTarget).toBe('0x29147bEbb1C49C3a54aA464137611FE708886df3');
     expect(MAINNET_LAX.chainId).toBe(LITHO_MAINNET_CHAIN_ID);
     expect(MAINNET_LAX.decimals).toBe(18);
-    // Same symbol, different asset, different chain — never keyed by symbol.
-    expect(NATIVE_LAX.nativeTarget.toLowerCase()).not.toBe(MAINNET_LAX.nativeTarget.toLowerCase());
     expect(knownLithicTokens(LITHO_MAINNET_CHAIN_ID)).toEqual([MAINNET_LAX]);
     expect(findLithicToken(LITHO_MAINNET_CHAIN_ID, MAINNET_LAX.nativeTarget.toLowerCase())).toBe(MAINNET_LAX);
-    expect(findLithicToken(LITHO_MAINNET_CHAIN_ID, NATIVE_LAX.nativeTarget)).toBeNull();
+    // The Makalu LAX is gone: not on its own chain, and never resolvable on
+    // mainnet either — same symbol, different asset, never keyed by symbol.
+    expect(knownLithicTokens(MAKALU_CHAIN_ID)).toEqual([]);
+    expect(findLithicToken(MAKALU_CHAIN_ID, UNSHIPPED_MAKALU_LAX.nativeTarget)).toBeNull();
+    expect(findLithicToken(LITHO_MAINNET_CHAIN_ID, UNSHIPPED_MAKALU_LAX.nativeTarget)).toBeNull();
   });
 });
 
@@ -97,8 +114,8 @@ describe('sending', () => {
     expect(() => lithicTransferCall(MAINNET_LAX, RECIPIENT, 0n)).toThrow(/above zero/);
     // A zero recipient is one of LAX's documented revert causes.
     expect(() => lithicTransferCall(MAINNET_LAX, `0x${'0'.repeat(40)}`, 1n)).toThrow(/zero recipient/);
-    // Makalu never had an authorised execution path.
-    expect(() => lithicTransferCall(NATIVE_LAX, RECIPIENT, 1n)).toThrow(/not enabled/);
+    // A token whose transfers were never authorised cannot be sent at all.
+    expect(() => lithicTransferCall(UNSHIPPED_MAKALU_LAX, RECIPIENT, 1n)).toThrow(/not enabled/);
   });
 
   it('adds a margin to the estimate rather than a round number', () => {
@@ -160,7 +177,7 @@ describe('gateway logs', () => {
   it('confirms a transfer involving the holder', () => {
     expect(receiptHasLithicTransfer([log], MAINNET_LAX, HOLDER)).toBe(true);
     expect(receiptHasLithicTransfer([log], MAINNET_LAX, '0x1111111111111111111111111111111111111111')).toBe(false);
-    expect(receiptHasLithicTransfer([log], NATIVE_LAX, HOLDER)).toBe(false);  // other chain's LAX
+    expect(receiptHasLithicTransfer([log], UNSHIPPED_MAKALU_LAX, HOLDER)).toBe(false);  // other chain's LAX
   });
 
   it('ignores logs that are not the gateway’s, and survives a malformed one', () => {
