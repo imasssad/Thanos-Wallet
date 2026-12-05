@@ -305,7 +305,7 @@ and the override `node-forge@<=1.4.0: ^1.4.1` now pins to it directly.
   through this codebase's usage. Re-check this entry if either service ever
   migrates to zod v4 or imports the `zod/v4` subpath.
 
-### `tar <8.0.0` — archive-extraction advisories (18, accepted 2026-12-03)
+### `tar <8.0.0` — archive-extraction advisories (19, accepted 2026-12-03 / 2026-12-05)
 
 [GHSA-25mm-r35j-6hgm](https://github.com/advisories/GHSA-25mm-r35j-6hgm),
 [GHSA-mhqm-9wj8-w7r4](https://github.com/advisories/GHSA-mhqm-9wj8-w7r4),
@@ -324,7 +324,13 @@ and the override `node-forge@<=1.4.0: ^1.4.1` now pins to it directly.
 [GHSA-7c32-79xj-j3jp](https://github.com/advisories/GHSA-7c32-79xj-j3jp),
 [GHSA-72fp-85cc-g945](https://github.com/advisories/GHSA-72fp-85cc-g945),
 [GHSA-xm6h-2993-3ch9](https://github.com/advisories/GHSA-xm6h-2993-3ch9),
-[GHSA-9hmx-4f52-v64x](https://github.com/advisories/GHSA-9hmx-4f52-v64x)
+[GHSA-9hmx-4f52-v64x](https://github.com/advisories/GHSA-9hmx-4f52-v64x),
+[GHSA-9239-v992-p74f](https://github.com/advisories/GHSA-9239-v992-p74f)
+
+GHSA-9239-v992-p74f (published 2026-12-05, added the same day) is a memory
+denial of service: tar's `maxDecompressionRatio` guard runs after zlib has
+already inflated a chunk, so a crafted 65 KB archive passed to `tar.x()` /
+`tar.t()` can exhaust memory. Same consumers, same reasoning as the rest.
 
 - **Fixed only in tar 8.** The `tar` override is at `^7.5.24`, which clears
   the one advisory with a 7.x fix (GHSA-ph3c-p786-j4rp). Every consumer
