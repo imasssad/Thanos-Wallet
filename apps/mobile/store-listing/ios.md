@@ -113,6 +113,15 @@ https://thanos.fi/privacy is the canonical document.
 ## What's New in this version (release notes, 4,000 chars max)
 
 ```
+• Send LAX on Lithosphere Mainnet, from the same Send screen as every
+  other coin.
+• Wallets & accounts shows each wallet's own addresses. Switching
+  wallets no longer lists one wallet's addresses under another.
+• Approving unlimited spending of LAX now gets the same red warning as
+  any other token.
+• A token that copies LAX's name is no longer shown beside the real one.
+• Swap names a provider that couldn't give a quote, and compares
+  amounts exactly.
 • Tokens you hold on Lithosphere now show up on their own — no need to
   add their contract address by hand.
 • A token you add by contract address appears on Home right away, even
@@ -128,8 +137,6 @@ https://thanos.fi/privacy is the canonical document.
   stays in secure storage and is no longer passed around for each
   signature, the vault uses stronger key derivation, and biometric
   unlock no longer falls back to the device passcode.
-• Native LAX on the Makalu testnet shows as a view-only balance when
-  Makalu is added as a custom network.
 • Keep several wallets in Thanos: create a new one or import another
   recovery phrase or private key, without removing the one you have.
   “Wallets & accounts” lists each wallet with its accounts, grouped as

@@ -24,9 +24,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with: { node-version: 20 }
+        with: { node-version: 22 }
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - name: Typecheck workspace
@@ -47,9 +47,9 @@ jobs:
     # ratchet down as the codebase converges, not up.
     continue-on-error: false
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with: { node-version: 20 }
+        with: { node-version: 22 }
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
@@ -59,9 +59,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with: { node-version: 20 }
+        with: { node-version: 22 }
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @thanos/web build
@@ -75,9 +75,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with: { node-version: 20 }
+        with: { node-version: 22 }
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @thanos/extension build
@@ -91,7 +91,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Node 22: the desktop suite mocks electron with node:test mock.module,
       # which needs Node >= 22.3 (on 20 every ipc-guard import came back empty).
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -167,9 +167,9 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with: { node-version: 20 }
+        with: { node-version: 22 }
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - name: Run schema + contacts integration tests (api)
@@ -201,9 +201,9 @@ jobs:
     # consciously added there.
     continue-on-error: false
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with: { node-version: 20 }
+        with: { node-version: 22 }
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - name: pnpm audit (high+ severity, prod deps only)
@@ -251,7 +251,7 @@ jobs:
     # billing layer. Drop the action and run the CLI directly: it's the
     # same scanner, MIT-licensed, no license check.
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }  # full history so the scan covers every commit on a PR
       - name: Install gitleaks CLI
         run: |
@@ -289,14 +289,14 @@ jobs:
     # gives us the second monitoring layer + a paper trail per commit.
     continue-on-error: true
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Probe thanos.fi production endpoints
         # --category prod isolates the check to /api/health, /privacy,
         # icons, etc. — the user-facing surface a commit could break.
         # Exits 1 when a CRITICAL group is fully down (homepage, /app,
-        # /api/health). Exits 2 on non-critical red (an icon 404), in
-        # which case continue-on-error keeps the build green.
-        run: bash ops/link-probe.sh --category prod
+        # /api/health). --soft turns a non-critical red (an icon 404) into
+        # a warning annotation instead of a red job.
+        run: bash ops/link-probe.sh --category prod --soft
 
   link-probe-external:
     name: link-probe (external upstreams)
@@ -310,10 +310,13 @@ jobs:
     # the operator if a real outage persists.
     continue-on-error: true
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Probe Lithosphere + external chain RPCs
-        run: bash ops/link-probe.sh --category litho
+        run: bash ops/link-probe.sh --category litho --soft
       - name: Probe external chain RPCs (BTC / SOL / Cosmos / ETH / BSC)
-        run: bash ops/link-probe.sh --category rpc
+        # --soft: a redundant member down (api.mainnet-beta.solana.com 403s
+        # GitHub's runners while publicnode answers) is a warning; a whole
+        # group down still fails the job.
+        run: bash ops/link-probe.sh --category rpc --soft
       - name: Probe CoinGecko CDN icons (still-referenced)
-        run: bash ops/link-probe.sh --category cdn
+        run: bash ops/link-probe.sh --category cdn --soft

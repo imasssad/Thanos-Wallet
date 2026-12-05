@@ -1,26 +1,35 @@
 import { defineConfig } from 'wxt';
 import wasm from 'vite-plugin-wasm';
-import topLevelAwait from 'vite-plugin-top-level-await';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 
 export default defineConfig({
-  extensionApi: 'webextension-polyfill',
+  // No extensionApi: WXT 0.20 removed it along with the bundled
+  // webextension-polyfill. `browser` is now the browser's own API (chrome.* on
+  // Chrome, browser.* on Firefox/Safari), promise-based in MV3. Every
+  // onMessage listener here already answers the native way — sendResponse +
+  // `return true` for async — or doesn't answer at all, so nothing relied on
+  // the polyfill's return-a-Promise form.
   srcDir: 'src',
-  // WXT resolves `publicDir` relative to `srcDir` by default — so a bare
-  // `public` would look for `src/public/`. Our static assets (manifest
-  // icons + token icon pack served at `/images/tokens/`) live at
-  // `apps/extension/public/`, one level up. Without this override the
-  // build produces a manifest pointing at icon files that aren't in the
-  // output — the Chrome Web Store rejects the zip on first upload, and
-  // every token avatar in the popup falls through to its letter avatar.
-  publicDir: '../public',
+  // Our static assets (manifest icons, the token / dapp icon packs, fonts)
+  // live at `apps/extension/public/`. WXT 0.21 resolves `publicDir` from the
+  // project root (0.19 resolved it from `srcDir`, which is why this used to
+  // read '../public' — a path that now lands outside the app and silently
+  // copies nothing). Without these files the manifest points at icons that
+  // aren't in the zip — the Chrome Web Store rejects it on upload — and every
+  // token avatar falls through to its letter avatar.
+  publicDir: 'public',
   // The sources zip (for Firefox review) is the source tree only — not the
   // release/ folder of earlier store zips and the Safari build.
   zip: { excludeSources: ['release/**'] },
   // Bitcoin's tiny-secp256k1 ships a .wasm via the "ESM integration
   // proposal for Wasm" import style; Vite needs an explicit plugin to
-  // load it. top-level-await covers the same library's await at module
-  // top-level. Without these the popup build fails on `vite:wasm-fallback`.
+  // load it (the build fails on `vite:wasm-fallback` without it). Its
+  // module-level await needs no plugin since Vite 8: Rolldown emits top-level
+  // await as-is for module entries (popup, offscreen), which every target
+  // browser below runs natively. vite-plugin-top-level-await was dropped with
+  // the Vite 8 move — its rewrite of the background entry into a classic
+  // script is a bundle mutation Rolldown ignores, so the service worker
+  // shipped as an ES module and Chrome refused to start it.
   vite: () => ({
     // Browser-bundled crypto libs (bitcoinjs-lib → cipher-base →
     // readable-stream, plus WalletConnect) reference the Node globals
@@ -28,7 +37,7 @@ export default defineConfig({
     // chrome.action popup / offscreen page those don't exist, so the very
     // first reference — `!process.browser` in readable-stream — throws
     // `ReferenceError: process is not defined` at the TOP of the module.
-    // Because the popup entry is wrapped by top-level-await, that rejection
+    // Because the popup entry awaits at module top level, that rejection
     // freezes the whole module: createRoot AND the crash-guard watchdog
     // never run, so the popup hangs forever on the "Loading Thanos…" boot
     // fallback (and the offscreen WalletConnect host fails the same way).
@@ -38,7 +47,6 @@ export default defineConfig({
     plugins: [
       nodePolyfills({ globals: { Buffer: true, global: true, process: true }, protocolImports: true }),
       wasm(),
-      topLevelAwait(),
     ],
     // NB: extension entrypoints are bundled with
     // `output.inlineDynamicImports: true` by WXT — each entrypoint
@@ -52,6 +60,9 @@ export default defineConfig({
     // every CI run, not by Rollup's warning.
     build: {
       chunkSizeWarningLimit: 1000,
+      // Vite 8's default browser list, stated so a future default change
+      // can't silently move it. All of these run top-level await natively.
+      target: ['chrome111', 'edge111', 'firefox114', 'safari16.4'],
     },
   }),
   manifest: {

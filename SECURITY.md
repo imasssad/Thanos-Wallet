@@ -305,6 +305,48 @@ and the override `node-forge@<=1.4.0: ^1.4.1` now pins to it directly.
   through this codebase's usage. Re-check this entry if either service ever
   migrates to zod v4 or imports the `zod/v4` subpath.
 
+### `tar <8.0.0` — archive-extraction advisories (18, accepted 2026-12-03)
+
+[GHSA-25mm-r35j-6hgm](https://github.com/advisories/GHSA-25mm-r35j-6hgm),
+[GHSA-mhqm-9wj8-w7r4](https://github.com/advisories/GHSA-mhqm-9wj8-w7r4),
+[GHSA-jmj2-9c5q-vw73](https://github.com/advisories/GHSA-jmj2-9c5q-vw73),
+[GHSA-hqgx-p3r3-2cfg](https://github.com/advisories/GHSA-hqgx-p3r3-2cfg),
+[GHSA-gvrf-jx37-rjv5](https://github.com/advisories/GHSA-gvrf-jx37-rjv5),
+[GHSA-6wwr-g865-f46r](https://github.com/advisories/GHSA-6wwr-g865-f46r),
+[GHSA-4pf9-5fpx-xmr6](https://github.com/advisories/GHSA-4pf9-5fpx-xmr6),
+[GHSA-3wwj-8j6r-q339](https://github.com/advisories/GHSA-3wwj-8j6r-q339),
+[GHSA-98v3-7xjr-fg83](https://github.com/advisories/GHSA-98v3-7xjr-fg83),
+[GHSA-wpwg-r92p-fjjh](https://github.com/advisories/GHSA-wpwg-r92p-fjjh),
+[GHSA-rgjp-p5j7-w36x](https://github.com/advisories/GHSA-rgjp-p5j7-w36x),
+[GHSA-qv2w-fc3h-pm27](https://github.com/advisories/GHSA-qv2w-fc3h-pm27),
+[GHSA-mpg7-vg3p-wc3m](https://github.com/advisories/GHSA-mpg7-vg3p-wc3m),
+[GHSA-ffhw-4r4q-5cwv](https://github.com/advisories/GHSA-ffhw-4r4q-5cwv),
+[GHSA-7c32-79xj-j3jp](https://github.com/advisories/GHSA-7c32-79xj-j3jp),
+[GHSA-72fp-85cc-g945](https://github.com/advisories/GHSA-72fp-85cc-g945),
+[GHSA-xm6h-2993-3ch9](https://github.com/advisories/GHSA-xm6h-2993-3ch9),
+[GHSA-9hmx-4f52-v64x](https://github.com/advisories/GHSA-9hmx-4f52-v64x)
+
+- **Fixed only in tar 8.** The `tar` override is at `^7.5.24`, which clears
+  the one advisory with a 7.x fix (GHSA-ph3c-p786-j4rp). Every consumer
+  declares `tar@^6`; the override already lifts them a major, and forcing
+  tar 8 would push them two majors past their range — onto the Expo/EAS
+  mobile build and electron-builder packaging, which CI does not exercise.
+- **Where it's used:** extraction tooling only.
+  - 126 of the 127 audit paths: `@trezor/connect` → `@trezor/env-utils` →
+    (optional peer) `expo-constants` → `expo` → `@expo/cli` (directly and via
+    `cacache`). That is the Expo command-line tool, resolved into the web,
+    extension, desktop and sdk packages only to satisfy an optional peer.
+  - 1 path: `services/api` → `argon2` → `@mapbox/node-pre-gyp`, which
+    untars argon2's own prebuilt binary while the API image is built.
+  - Outside `--prod`: `app-builder-lib`, `@electron/rebuild`, `node-gyp`
+    and `giget` (desktop packaging and the extension's build tool).
+- **Exploit surface:** none at runtime. No workspace source imports `tar`,
+  and nothing a user runs extracts an archive with it; the advisories need
+  a crafted archive fed to `tar.x()` on a build machine.
+- **Mitigation:** drop these entries once `@expo/cli`, `cacache`,
+  `node-pre-gyp` and `app-builder-lib` accept tar 8, or once the optional
+  Expo peer stops resolving into the browser and desktop trees.
+
 ## Release & deploy hygiene (O-08)
 
 - **SSH host-key verification (deploy.yml / deploy-staging.yml).** Both
