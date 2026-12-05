@@ -417,7 +417,7 @@ export function OnboardingFlow({ hasVault, onComplete, addMode }: {
 
         {step === 'import-pk' && <>
           <h1 className="onboard-title">Import private key</h1>
-          <p className="onboard-sub">Paste a 0x-prefixed 32-byte hex private key. Single-account wallet — no HD derivation.</p>
+          <p className="onboard-sub">Paste a 0x-prefixed 32-byte hex private key. One account, on LithoVM and EVM — no HD derivation.</p>
           <input
             className="field-input"
             style={{ fontFamily: 'Geist Mono, monospace', fontSize: 12 }}

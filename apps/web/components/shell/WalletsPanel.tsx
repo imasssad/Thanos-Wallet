@@ -403,7 +403,7 @@ export function WalletsPanel({
             {([
               { start: 'create',     title: 'Create new wallet',      sub: 'A new recovery phrase to write down and verify', Icon: Sparkles },
               { start: 'phrase',     title: 'Import recovery phrase', sub: '12–24 words · full multi-chain wallet',           Icon: ScrollText },
-              { start: 'privateKey', title: 'Import private key',     sub: 'Single EVM account · no BTC/SOL/Cosmos',          Icon: KeyRound },
+              { start: 'privateKey', title: 'Import private key',     sub: 'Single LithoVM & EVM account · no BTC/SOL/Cosmos',          Icon: KeyRound },
             ] as const).map((o) => (
               <button key={o.start} type="button" className={s.option} onClick={() => onAddWallet(o.start)}>
                 <span className={s.optionIcon}><o.Icon size={18}/></span>

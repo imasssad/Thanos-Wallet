@@ -9307,7 +9307,7 @@ function OnboardingScreen({
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: C.textPrimary, fontSize: 15, fontWeight: '700' }}>Private key</Text>
-                <Text style={{ color: C.textMuted, fontSize: 12 }}>Single EVM account · no BTC/SOL/Cosmos</Text>
+                <Text style={{ color: C.textMuted, fontSize: 12 }}>Single LithoVM &amp; EVM account · no BTC/SOL/Cosmos</Text>
               </View>
               <ChevronRight size={18} color={C.textMuted}/>
             </View>
@@ -9319,7 +9319,7 @@ function OnboardingScreen({
 
         {step === 'import-pk' && <>
           <Text style={styles.onboardTitle}>Import private key</Text>
-          <Text style={styles.onboardSub}>Paste a 64-character hex private key (with or without the 0x prefix). This imports one EVM account (Lithosphere and the other EVM networks).</Text>
+          <Text style={styles.onboardSub}>Paste a 64-character hex private key (with or without the 0x prefix). This imports one account — the same key holds its LithoVM (Lithic) assets and its EVM ones, on Lithosphere and the other EVM networks.</Text>
           <TextInput
             style={[styles.input, { height: 84, textAlignVertical: 'top' }]}
             multiline
@@ -11419,7 +11419,7 @@ function App() {
                     {([
                       { start: 'create', title: 'Create new wallet', sub: 'A new recovery phrase to write down and verify', Icon: Sparkles },
                       { start: 'phrase', title: 'Import recovery phrase', sub: '12–24 words · full multi-chain wallet', Icon: Key },
-                      { start: 'privateKey', title: 'Import private key', sub: 'Single EVM account · no BTC/SOL/Cosmos', Icon: Shield },
+                      { start: 'privateKey', title: 'Import private key', sub: 'Single LithoVM & EVM account · no BTC/SOL/Cosmos', Icon: Shield },
                     ] as const).map((o) => (
                       <Pressable
                         key={o.start}

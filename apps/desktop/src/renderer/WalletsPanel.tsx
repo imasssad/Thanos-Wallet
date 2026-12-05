@@ -348,7 +348,7 @@ export function WalletsPanel(p: WalletsPanelProps) {
                 {([
                   { start: 'create', title: 'Create new wallet', sub: 'A new recovery phrase to write down and verify', icon: Glyph.sparkles },
                   { start: 'phrase', title: 'Import recovery phrase', sub: '12–24 words · full multi-chain wallet', icon: Glyph.key },
-                  { start: 'privateKey', title: 'Import private key', sub: 'Single EVM account · no BTC/SOL/Cosmos', icon: Glyph.shield },
+                  { start: 'privateKey', title: 'Import private key', sub: 'Single LithoVM & EVM account · no BTC/SOL/Cosmos', icon: Glyph.shield },
                 ] as const).map(o => (
                   <button key={o.start} type="button" className="wp-option" onClick={() => p.onAddWallet(o.start)}>
                     <span className="wp-option-icon">{o.icon}</span>
