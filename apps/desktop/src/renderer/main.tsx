@@ -6071,7 +6071,7 @@ function OnboardingFlow({ onComplete, hasVault, addMode }: { onComplete: (seed: 
               <h1 className="onboard-title">{only === 'key' ? 'Import private key' : only === 'phrase' ? 'Import recovery phrase' : 'Import wallet'}</h1>
               <p className="onboard-sub">
                 {only === 'key'
-                  ? 'Paste the account’s private key (64 hex characters, with or without 0x). It adds one EVM account — no Bitcoin, Solana or Cosmos.'
+                  ? 'Paste the account’s private key (64 hex characters, with or without 0x). It adds one account — the same key holds its LithoVM (Lithic) assets and its EVM ones — but no Bitcoin, Solana or Cosmos.'
                   : only === 'phrase'
                     ? 'Paste a 12, 15, 18, 21 or 24-word recovery phrase. It joins your other wallets under the same password.'
                     : <>Paste a 12/15/18/21/24-word recovery phrase, or a single account&apos;s private key (64-hex, with or without 0x).</>}
@@ -6086,7 +6086,7 @@ function OnboardingFlow({ onComplete, hasVault, addMode }: { onComplete: (seed: 
                 spellCheck={false}
               />
               <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>
-                {isPk ? 'Private key — imports one EVM account' : `${wc} words`}
+                {isPk ? 'Private key — imports one LithoVM & EVM account' : `${wc} words`}
               </div>
               {addMode && addErr && <div className="onboard-err">{addErr}</div>}
               <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>

@@ -756,7 +756,7 @@ function Onboarding({ hasVault, onComplete, addMode }: {
           <p className="onb-sub">
             {importMode === 'phrase'
               ? 'Paste your 12–24 word recovery phrase. It restores every account, plus Bitcoin, Solana and Cosmos.'
-              : 'Paste one account’s private key (64 hex characters, with or without 0x). It imports that single EVM account.'}
+              : 'Paste one account’s private key (64 hex characters, with or without 0x). It imports that one account — the same key holds its LithoVM (Lithic) assets and its EVM ones.'}
           </p>
           <textarea
             className="field field-textarea"
@@ -774,7 +774,7 @@ function Onboarding({ hasVault, onComplete, addMode }: {
               <>
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
                   {importMode === 'key'
-                    ? (v === '' ? '' : isPk ? 'Private key — one EVM account' : 'Not a private key (64 hex characters)')
+                    ? (v === '' ? '' : isPk ? 'Private key — one LithoVM & EVM account' : 'Not a private key (64 hex characters)')
                     : `${wc} words`}
                 </div>
                 {addMode && formErr && <div className="onb-err">{formErr}</div>}
@@ -5845,7 +5845,7 @@ function WalletsSheet({
             {([
               { start: 'create', title: 'Create new wallet',      sub: 'A new recovery phrase to write down and verify', Icon: Sparkles },
               { start: 'phrase', title: 'Import recovery phrase', sub: '12–24 words · the full multi-chain wallet',      Icon: Key },
-              { start: 'key',    title: 'Import private key',     sub: 'One EVM account · no Bitcoin, Solana or Cosmos', Icon: KeyRound },
+              { start: 'key',    title: 'Import private key',     sub: 'One LithoVM & EVM account · no Bitcoin, Solana or Cosmos', Icon: KeyRound },
             ] as const).map((o) => (
               <button key={o.start} type="button" className="ws-opt" disabled={full || busy} onClick={() => onAddWallet(o.start)}>
                 <span className="ws-opt-icon"><o.Icon size={16}/></span>
