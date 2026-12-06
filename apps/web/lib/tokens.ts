@@ -28,8 +28,18 @@ export type Token = {
   name:      string;
   /** Where it lives. 'native' for the chain coin. */
   chain:     'Lithosphere' | 'Makalu' | 'Kamet' | 'Bitcoin' | 'EVM' | 'Solana' | 'Cosmos';
-  /** Contract address. `null` for native gas coin. */
+  /** Contract address. `null` for a chain's native gas coin, and for a
+   *  Lithic token, which has no ERC-20 contract at all — see `lithic`. */
   address:   string | null;
+  /** A Lithic token: it lives behind the LithoVM gateway rather than at an
+   *  ERC-20 address, and is read with sdk-core's Lithic reader. It is NOT a
+   *  native coin — on Lithosphere only LITHO is that (the gas and governance
+   *  coin). Anything rendering `address: null` as "Native coin" must check
+   *  this first (client, 2026-12-05). */
+  lithic?:   true;
+  /** A Lithic token's target behind the gateway. Not an ERC-20 address: no
+   *  code lives there, so never call balanceOf or transfer on it. */
+  nativeTarget?: string;
   /** Decimals — 18 for all LEP100 (ERC-20) tokens. */
   decimals:  number;
   /** Brand color (used for avatar dot when image isn't loaded). */
@@ -108,6 +118,8 @@ export const TOKENS: Token[] = [
     // asset's name is how someone ends up sending to the wrong place.
     chain: 'Lithosphere',
     address: null,
+    lithic: true,
+    nativeTarget: '0x29147bEbb1C49C3a54aA464137611FE708886df3',
     decimals: 18,
     color: '#2f6bff',       // blue — matches the full-bg lax.png coin
     icon: '/images/tokens/lax.png',
