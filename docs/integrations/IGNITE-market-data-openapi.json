@@ -1,0 +1,346 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Ignite Market Data API",
+    "version": "1.0.0",
+    "description": "Provider-neutral, public spot market data from the Ignite DEX central-limit order book."
+  },
+  "servers": [{ "url": "https://api.ignite.trade" }],
+  "paths": {
+    "/v1/market-data/pairs": {
+      "get": {
+        "summary": "List active public spot pairs",
+        "operationId": "listMarketPairs",
+        "responses": {
+          "200": {
+            "description": "Active public spot pairs",
+            "content": {
+              "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Pair" } } }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/v1/market-data/summary": {
+      "get": {
+        "summary": "Get keyed rolling 24-hour market summaries",
+        "operationId": "getMarketSummary",
+        "responses": {
+          "200": {
+            "description": "Object keyed by ticker ID; only markets with genuine executions in the current 24-hour window are included",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Summary" } }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/v1/market-data/tickers": {
+      "get": {
+        "summary": "List rolling 24-hour spot statistics",
+        "operationId": "listMarketTickers",
+        "responses": {
+          "200": {
+            "description": "Genuine-execution ticker statistics",
+            "content": {
+              "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Ticker" } } }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/v1/market-data/orderbook": {
+      "get": {
+        "summary": "Get executable two-sided order-book depth",
+        "operationId": "getMarketOrderbook",
+        "parameters": [
+          {
+            "name": "ticker_id",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "AGII_LAX"
+          },
+          {
+            "name": "depth",
+            "in": "query",
+            "required": false,
+            "description": "Total levels across both sides, split evenly: you get up to depth/2 bids and depth/2 asks. Default 100 (up to 50 per side); minimum 2 (1 per side); 0 or 500 gives the maximum, 250 per side.",
+            "schema": { "type": "integer", "minimum": 0, "maximum": 500, "default": 100 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Order-book snapshot",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Orderbook" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/v1/market-data/trades": {
+      "get": {
+        "summary": "Get genuine historical spot executions",
+        "operationId": "getMarketTrades",
+        "parameters": [
+          {
+            "name": "ticker_id",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "AGII_LAX"
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["all", "buy", "sell"], "default": "all" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum trades. 0 returns the full matching time range.",
+            "schema": { "type": "integer", "minimum": 0, "maximum": 500, "default": 200 }
+          },
+          {
+            "name": "start_time",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive Unix timestamp in seconds.",
+            "schema": { "type": "integer", "minimum": 0 }
+          },
+          {
+            "name": "end_time",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive Unix timestamp in seconds.",
+            "schema": { "type": "integer", "minimum": 0 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trades grouped by taker side",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HistoricalTrades" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/v1/market-data/daily": {
+      "get": {
+        "summary": "Get USD trading volume and fees for one UTC day or a window of up to 24 hours",
+        "operationId": "getDailyMarketTotals",
+        "description": "Give either date, or start_time and end_time. Counts fills on public pairs quoted in LAX, USDC or USDT, each valued at USD 1. Fees are taker trading fees; lp_fees_usd is the part credited to the pair's liquidity pool and protocol_fees_usd the rest. Past days are cached for an hour, the current day for a minute.",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "description": "UTC day, from 2026-01-01 to today: 00:00:00 inclusive to 24:00:00 exclusive.",
+            "schema": { "type": "string", "format": "date" },
+            "example": "2026-11-03"
+          },
+          {
+            "name": "start_time",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive Unix timestamp in seconds, from 2026-01-01. Use with end_time instead of date.",
+            "schema": { "type": "integer", "minimum": 0 }
+          },
+          {
+            "name": "end_time",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive Unix timestamp in seconds, after start_time and at most 86400 seconds later.",
+            "schema": { "type": "integer", "minimum": 0 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Totals for the day and per pair",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DailyTotals" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DecimalString": { "type": "string", "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$", "examples": ["0.05"] },
+      "Pair": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ticker_id", "base_currency", "target_currency", "pool_id", "type", "status", "trade_url"],
+        "properties": {
+          "ticker_id": { "type": "string", "example": "AGII_LAX" },
+          "base_currency": { "type": "string", "example": "AGII" },
+          "target_currency": { "type": "string", "example": "LAX" },
+          "pool_id": { "type": "string", "example": "ignite:agii_lax" },
+          "type": { "type": "string", "const": "spot" },
+          "status": { "type": "string", "const": "active" },
+          "trade_url": { "type": "string", "format": "uri", "example": "https://ignite.trade/trade/AGII_LAX" }
+        }
+      },
+      "Summary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ticker_id",
+          "base_currency",
+          "quote_currency",
+          "last_price",
+          "base_volume",
+          "quote_volume",
+          "type",
+          "is_frozen",
+          "isFrozen",
+          "trade_url"
+        ],
+        "properties": {
+          "ticker_id": { "type": "string", "example": "AGII_LAX" },
+          "base_currency": { "type": "string", "example": "AGII" },
+          "quote_currency": { "type": "string", "example": "LAX" },
+          "last_price": { "$ref": "#/components/schemas/DecimalString" },
+          "base_volume": { "$ref": "#/components/schemas/DecimalString" },
+          "quote_volume": { "$ref": "#/components/schemas/DecimalString" },
+          "type": { "type": "string", "const": "spot" },
+          "is_frozen": { "type": "boolean", "const": false },
+          "isFrozen": { "type": "string", "enum": ["0", "1"], "example": "0" },
+          "trade_url": { "type": "string", "format": "uri", "example": "https://ignite.trade/trade/AGII_LAX" }
+        }
+      },
+      "Ticker": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ticker_id",
+          "base_currency",
+          "target_currency",
+          "pool_id",
+          "last_price",
+          "base_volume",
+          "target_volume",
+          "bid",
+          "ask",
+          "high",
+          "low"
+        ],
+        "properties": {
+          "ticker_id": { "type": "string", "example": "AGII_LAX" },
+          "base_currency": { "type": "string", "example": "AGII" },
+          "target_currency": { "type": "string", "example": "LAX" },
+          "pool_id": { "type": "string", "example": "ignite:agii_lax" },
+          "last_price": { "$ref": "#/components/schemas/DecimalString" },
+          "base_volume": { "$ref": "#/components/schemas/DecimalString" },
+          "target_volume": { "$ref": "#/components/schemas/DecimalString" },
+          "bid": { "oneOf": [{ "$ref": "#/components/schemas/DecimalString" }, { "type": "null" }] },
+          "ask": { "oneOf": [{ "$ref": "#/components/schemas/DecimalString" }, { "type": "null" }] },
+          "high": { "$ref": "#/components/schemas/DecimalString" },
+          "low": { "$ref": "#/components/schemas/DecimalString" }
+        }
+      },
+      "PriceLevel": {
+        "type": "array",
+        "prefixItems": [{ "$ref": "#/components/schemas/DecimalString" }, { "$ref": "#/components/schemas/DecimalString" }],
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "Orderbook": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ticker_id", "timestamp", "bids", "asks"],
+        "properties": {
+          "ticker_id": { "type": "string", "example": "AGII_LAX" },
+          "timestamp": { "type": "string", "pattern": "^[0-9]{13}$", "example": "1700050000123" },
+          "bids": { "type": "array", "items": { "$ref": "#/components/schemas/PriceLevel" } },
+          "asks": { "type": "array", "items": { "$ref": "#/components/schemas/PriceLevel" } }
+        }
+      },
+      "Trade": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["trade_id", "price", "base_volume", "target_volume", "trade_timestamp", "type"],
+        "properties": {
+          "trade_id": { "type": "integer", "minimum": 1, "example": 1042 },
+          "price": { "$ref": "#/components/schemas/DecimalString" },
+          "base_volume": { "$ref": "#/components/schemas/DecimalString" },
+          "target_volume": { "$ref": "#/components/schemas/DecimalString" },
+          "trade_timestamp": { "type": "string", "pattern": "^[0-9]+$", "example": "1700050000" },
+          "type": { "type": "string", "enum": ["buy", "sell"] }
+        }
+      },
+      "HistoricalTrades": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["buy", "sell"],
+        "properties": {
+          "buy": { "type": "array", "items": { "$ref": "#/components/schemas/Trade" } },
+          "sell": { "type": "array", "items": { "$ref": "#/components/schemas/Trade" } }
+        }
+      },
+      "DailyPairTotals": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ticker_id", "quote_currency", "fills", "volume_usd", "fees_usd", "lp_fees_usd", "protocol_fees_usd"],
+        "properties": {
+          "ticker_id": { "type": "string", "example": "TUA_LAX" },
+          "quote_currency": { "type": "string", "example": "LAX" },
+          "fills": { "type": "integer", "minimum": 0 },
+          "volume_usd": { "$ref": "#/components/schemas/DecimalString" },
+          "fees_usd": { "$ref": "#/components/schemas/DecimalString" },
+          "lp_fees_usd": { "$ref": "#/components/schemas/DecimalString" },
+          "protocol_fees_usd": { "$ref": "#/components/schemas/DecimalString" }
+        }
+      },
+      "DailyTotals": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["date", "start_time", "end_time", "complete", "fills", "volume_usd", "fees_usd", "lp_fees_usd", "protocol_fees_usd", "pairs", "methodology"],
+        "properties": {
+          "date": { "type": ["string", "null"], "format": "date", "description": "The UTC day requested; null for a start_time/end_time window.", "example": "2026-11-03" },
+          "start_time": { "type": "integer", "description": "Inclusive Unix seconds.", "example": 1793664000 },
+          "end_time": { "type": "integer", "description": "Exclusive Unix seconds.", "example": 1793750400 },
+          "complete": { "type": "boolean", "description": "False while the day is still running." },
+          "fills": { "type": "integer", "minimum": 0 },
+          "volume_usd": { "$ref": "#/components/schemas/DecimalString" },
+          "fees_usd": { "$ref": "#/components/schemas/DecimalString" },
+          "lp_fees_usd": { "$ref": "#/components/schemas/DecimalString" },
+          "protocol_fees_usd": { "$ref": "#/components/schemas/DecimalString" },
+          "pairs": { "type": "array", "items": { "$ref": "#/components/schemas/DailyPairTotals" } },
+          "methodology": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": { "error": { "type": "string" }, "code": { "type": "string" } }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid or missing query parameter",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "NotFound": {
+        "description": "Ticker not found or ineligible",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "RateLimited": {
+        "description": "Request limit exceeded; retry according to Retry-After",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    }
+  }
+}

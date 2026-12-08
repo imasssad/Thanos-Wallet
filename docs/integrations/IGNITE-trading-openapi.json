@@ -1,0 +1,672 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Ignite Authenticated Trading API",
+    "version": "1.2.0",
+    "description": "Wallet-authenticated sessions, account data, spot orders, fills, and cancellation for Ignite integrations.\n\nRate limits (per bearer token, or per IP without one; sliding 60-second window): /v1/auth/challenge and /api/auth/nonce 30 per minute; /v1/auth/verify and /api/auth/verify 30 per minute. Limited routes send RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset; RateLimit-Reset is always an absolute Unix time in seconds (when the oldest request in the window expires), and a 429 also sends Retry-After in seconds. The order, portfolio, trades and markets routes have no per-client limit at present; keep to about 10 requests per second per session. When limits are added to them they will be announced and sent in the same headers.\n\nFees: spot takers pay takerFeeBps (the market's feeBps) of notional in the quote asset; makers pay nothing (makerFeeBps 0).\n\nTwo login flows return the same eight-hour bearer token: /v1/auth/* (EIP-712) answers {verified, token}; /api/auth/* (Thanos Wallet SIWE) answers {sessionToken}, and its nonce endpoint answers text/plain. The shapes differ because /api/auth/* follows the Thanos Connect SDK contract.\n\nErrors: {error: string, code?: string}. Stable codes are sent where listed: RATE_LIMITED (429), OPERATIONAL_PAUSED (503 on order placement), STALE_TERMS_VERSION (409), and the SIWE codes on /api/auth/verify.\n\nPublic WebSocket streams (no auth): wss://api.ignite.trade/ws (market snapshot, then mark/index updates) and wss://api.ignite.trade/ws/market?symbol=SOL%2FUSDC (ticker, candles and order book for one market). Message formats are described on https://ignite.trade/api-docs/trading."
+  },
+  "servers": [{ "url": "https://api.ignite.trade" }],
+  "paths": {
+    "/v1/auth/challenge": {
+      "post": {
+        "summary": "Create a single-use EIP-712 login challenge",
+        "operationId": "createLoginChallenge",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["address"],
+                "properties": { "address": { "$ref": "#/components/schemas/WalletAddress" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Five-minute EIP-712 challenge",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Challenge" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/v1/auth/verify": {
+      "post": {
+        "summary": "Verify the EIP-712 signature and create a session",
+        "operationId": "verifyLoginChallenge",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["address", "signature"],
+                "properties": {
+                  "address": { "$ref": "#/components/schemas/WalletAddress" },
+                  "signature": { "type": "string", "pattern": "^0x[0-9a-fA-F]+$" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Eight-hour wallet session",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Session" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/api/auth/nonce": {
+      "get": {
+        "summary": "Create a single-use nonce for Thanos Wallet SIWE authentication",
+        "operationId": "createThanosSiweNonce",
+        "parameters": [
+          {
+            "name": "address",
+            "in": "query",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/WalletAddress" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Five-minute single-use nonce",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        },
+        "description": "Returns the nonce as text/plain (32 hex characters). Valid for five minutes and for one login; requesting another replaces it."
+      }
+    },
+    "/api/auth/verify": {
+      "post": {
+        "summary": "Verify a Thanos Wallet SIWE personal_sign message and create a session",
+        "operationId": "verifyThanosSiweMessage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["address", "message", "signature"],
+                "properties": {
+                  "address": { "$ref": "#/components/schemas/WalletAddress" },
+                  "message": { "type": "string", "description": "Exact EIP-4361 message returned to personal_sign." },
+                  "signature": { "type": "string", "pattern": "^0x[0-9a-fA-F]+$" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Eight-hour Ignite session",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThanosSession" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": {
+            "description": "Rejected login. code: signature_mismatch, malformed_message, domain_mismatch, address_mismatch, message_expired, nonce_missing, nonce_invalid (unknown, replaced or already used), nonce_expired.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        },
+        "description": "Sign the EIP-4361 message with personal_sign. The server checks: the signature recovers to address; line 1 is \"<domain> wants you to sign in with your Lithosphere account:\" (the standard EIP-4361 \"Ethereum account:\" wording is also accepted) with domain an Ignite web host (ignite.trade, www.ignite.trade, or another configured site host); line 2 is the same address; \"Nonce: <value>\" is the nonce most recently issued for that address by /api/auth/nonce (single use, five minutes; a new request replaces it); \"Expiration Time:\", when present, is in the future. URI, Version, Chain ID, Statement and Issued At are not checked.\n\nExample (one line per field, LF line endings, no trailing newline):\n\nignite.trade wants you to sign in with your Ethereum account:\n0x1111111111111111111111111111111111111111\n\nSign in to Ignite DEX with your Thanos Wallet.\n\nURI: https://ignite.trade\nVersion: 1\nChain ID: 1\nNonce: 3f6c1d0e9b8a7c6d5e4f30211a2b3c4d\nIssued At: 2026-10-10T12:00:00.000Z\nExpiration Time: 2026-10-10T12:05:00.000Z"
+      }
+    },
+    "/v1/markets": {
+      "get": {
+        "summary": "List authoritative market metadata and order limits",
+        "operationId": "listMarkets",
+        "parameters": [
+          { "name": "category", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 1000 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Market registry records",
+            "content": {
+              "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Market" } } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/portfolio/{address}": {
+      "get": {
+        "summary": "Get balances and positions for the authenticated wallet",
+        "operationId": "getPortfolio",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "address",
+            "in": "path",
+            "required": true,
+            "schema": { "$ref": "#/components/schemas/WalletAddress" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Wallet portfolio",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Portfolio" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/v1/orders": {
+      "get": {
+        "summary": "List orders owned by the authenticated wallet",
+        "operationId": "listOrders",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "Account-scoped orders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["orders"],
+                  "properties": { "orders": { "type": "array", "items": { "$ref": "#/components/schemas/Order" } } }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        },
+        "description": "The latest 100 orders, newest first, each with createdAt, updatedAt and every fill as taker or maker."
+      },
+      "post": {
+        "summary": "Place a wallet-scoped order (retry-safe with clientOrderId)",
+        "operationId": "placeOrder",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Order acceptance and immediate fills",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderResult" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "503": {
+            "description": "Trading is paused (code OPERATIONAL_PAUSED)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        },
+        "description": "Without clientOrderId every request is a new order. With one, the key is remembered permanently for the account and a repeat returns the original order instead of placing another. The response fills are those from this placement; GET /v1/orders and GET /v1/trades return every fill."
+      },
+      "delete": {
+        "summary": "Cancel every open order of the authenticated wallet (cancel-all)",
+        "operationId": "cancelAllOrders",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "market",
+            "in": "query",
+            "description": "Only cancel orders in this market (published symbol such as SOL/USDC, URL-encoded).",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The orders this call cancelled, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["cancelled", "count"],
+                  "properties": {
+                    "cancelled": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "market", "status"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "clientOrderId": { "type": ["string", "null"] },
+                          "market": { "type": "string" },
+                          "status": { "$ref": "#/components/schemas/OrderStatus" }
+                        }
+                      }
+                    },
+                    "count": { "type": "integer", "minimum": 0 }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        },
+        "description": "Cancels the open, resting and partially filled orders the wallet has when the request runs, each exactly as DELETE /v1/orders/{orderId} would (a partially filled order ends partially_filled_cancelled). Works while trading is paused. An unknown market is 400 MARKET_NOT_FOUND. Orders placed after the call starts are not included."
+      }
+    },
+    "/v1/orders/{orderId}": {
+      "delete": {
+        "summary": "Cancel a live order owned by the authenticated wallet",
+        "operationId": "cancelOrder",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "orderId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "Cancellation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["cancelled", "order"],
+                  "properties": {
+                    "cancelled": { "type": "boolean", "const": true },
+                    "order": { "$ref": "#/components/schemas/Order" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/v1/trades": {
+      "get": {
+        "summary": "List fills involving the authenticated wallet",
+        "operationId": "listAccountTrades",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "market", "in": "query", "schema": { "type": "string" } },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Newest-first account fills",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["trades"],
+                  "properties": { "trades": { "type": "array", "items": { "$ref": "#/components/schemas/Trade" } } }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        },
+        "description": "Newest-first fills where the wallet was maker or taker, with the fee this wallet paid."
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" } },
+    "schemas": {
+      "WalletAddress": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
+      "Challenge": {
+        "type": "object",
+        "required": ["typedData", "expiresIn"],
+        "properties": {
+          "typedData": {
+            "type": "object",
+            "required": ["domain", "types", "primaryType", "message"],
+            "properties": {
+              "domain": {
+                "type": "object",
+                "required": ["name", "version"],
+                "properties": {
+                  "name": { "type": "string", "const": "Ignite DEX" },
+                  "version": { "type": "string", "const": "1" }
+                }
+              },
+              "types": { "type": "object" },
+              "primaryType": { "type": "string", "const": "Login" },
+              "message": {
+                "type": "object",
+                "required": ["address", "nonce", "issuedAt"],
+                "properties": {
+                  "address": { "$ref": "#/components/schemas/WalletAddress" },
+                  "nonce": { "type": "string" },
+                  "issuedAt": { "type": "string", "format": "date-time" }
+                }
+              }
+            }
+          },
+          "challenge": { "type": "string", "description": "Human-readable hint only; do not sign this field." },
+          "expiresIn": { "type": "string", "const": "5m" },
+          "projectIdPresent": { "type": "boolean" }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "required": ["verified", "token"],
+        "properties": {
+          "verified": { "type": "boolean", "const": true },
+          "token": { "type": "string", "description": "Eight-hour bearer session token." }
+        }
+      },
+      "ThanosSession": {
+        "type": "object",
+        "required": ["sessionToken"],
+        "properties": { "sessionToken": { "type": "string", "description": "Eight-hour bearer session token." } }
+      },
+      "Market": {
+        "type": "object",
+        "required": ["feeBps", "makerFeeBps", "status", "symbol", "takerFeeBps", "tradingEnabled", "type"],
+        "properties": {
+          "symbol": { "type": "string" },
+          "type": { "type": "string", "enum": ["spot", "perp"] },
+          "status": { "type": "string", "enum": ["active", "paused", "delisted"] },
+          "tradingEnabled": { "type": "boolean" },
+          "feeBps": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Taker fee in basis points (kept for compatibility; equals takerFeeBps)."
+          },
+          "tickSize": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "description": "Limit prices must be a multiple of this. Null: not enforced."
+          },
+          "minOrderSize": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "description": "Minimum order size in base units. Null: not enforced."
+          },
+          "maxOrderSize": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "description": "Maximum order size in base units. Null: not enforced."
+          },
+          "chainId": { "type": ["integer", "null"] },
+          "laxTokenAddress": { "type": ["string", "null"], "description": "Canonical supported LAX contract for this market network; match both to a chain-proven portfolio row." },
+          "baseToken": { "type": ["string", "null"] },
+          "quoteToken": { "type": ["string", "null"] },
+          "markPrice": { "type": "number" },
+          "volume24h": { "type": "number" },
+          "makerFeeBps": { "type": "integer", "const": 0, "description": "Makers pay no trading fee." },
+          "takerFeeBps": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Taker fee in basis points of notional, charged in the quote asset. 0 on perp markets."
+          },
+          "sizeStep": {
+            "type": ["number", "null"],
+            "exclusiveMinimum": 0,
+            "description": "Order sizes (base units) must be a multiple of this. Null: not enforced. A quoteAmount market buy is rounded down to whole steps."
+          }
+        }
+      },
+      "OrderRequest": {
+        "type": "object",
+        "required": ["market", "side", "type"],
+        "properties": {
+          "market": { "type": "string" },
+          "side": { "type": "string", "enum": ["buy", "sell"] },
+          "type": { "type": "string", "enum": ["limit", "market"] },
+          "price": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Required for limit orders. Must be a multiple of the market tickSize when published."
+          },
+          "size": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Base units. Must respect the market sizeStep, minOrderSize and maxOrderSize when published."
+          },
+          "quoteAmount": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Valid only for market buys and mutually exclusive with size."
+          },
+          "leverage": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "Accepted (1-50) and stored, but ignored on spot markets: spot orders are always fully funded from the balance."
+          },
+          "account": { "$ref": "#/components/schemas/WalletAddress" },
+          "clientOrderId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Idempotency key, unique per account and remembered permanently (enforced by a database unique index). A request reusing a clientOrderId returns the original order and its fills; the rest of the new request is ignored. Use a new value for every new order."
+          },
+          "timeInForce": { "type": "string", "enum": ["GTC", "IOC", "FOK"], "default": "GTC" },
+          "postOnly": { "type": "boolean", "default": false },
+          "reduceOnly": { "type": "boolean", "default": false }
+        }
+      },
+      "Order": {
+        "type": "object",
+        "required": ["createdAt", "filledSize", "id", "market", "side", "size", "status", "type", "updatedAt"],
+        "properties": {
+          "id": { "type": "string" },
+          "market": { "type": "string" },
+          "side": { "type": "string", "enum": ["buy", "sell"] },
+          "type": { "type": "string", "enum": ["limit", "market"] },
+          "status": { "$ref": "#/components/schemas/OrderStatus" },
+          "price": { "type": ["number", "null"] },
+          "size": { "type": "number" },
+          "filledSize": { "type": "number" },
+          "clientOrderId": { "type": ["string", "null"] },
+          "timeInForce": { "type": "string", "enum": ["GTC", "IOC", "FOK"] },
+          "postOnly": { "type": "boolean" },
+          "account": { "$ref": "#/components/schemas/WalletAddress" },
+          "remainingSize": { "type": "number" },
+          "leverage": { "type": ["number", "null"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time", "description": "Last status or fill change." },
+          "fills": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AccountFill" },
+            "description": "Every fill of this order, as taker or maker."
+          }
+        }
+      },
+      "OrderStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "open",
+          "resting",
+          "partially_filled",
+          "filled",
+          "pending_cancel",
+          "cancelled",
+          "partially_filled_cancelled",
+          "rejected",
+          "expired",
+          "triggered",
+          "failed"
+        ]
+      },
+      "OrderResult": {
+        "type": "object",
+        "required": ["accepted", "orderId", "status", "filledSize", "fills"],
+        "properties": {
+          "accepted": { "type": "boolean" },
+          "orderId": { "type": "string" },
+          "status": { "$ref": "#/components/schemas/OrderStatus" },
+          "filledSize": { "type": "number" },
+          "fills": { "type": "array", "items": { "$ref": "#/components/schemas/Fill" } },
+          "clientOrderId": { "type": ["string", "null"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "order": { "$ref": "#/components/schemas/Order" },
+          "rejectCode": {
+            "type": "string",
+            "enum": ["POST_ONLY_WOULD_CROSS", "FOK_NOT_FILLED", "INVALID_ORDER"],
+            "description": "Only when the matching engine rejected the order (HTTP 200, status rejected, accepted false). Sent on the placing response only; a clientOrderId replay returns the order without it."
+          },
+          "rejectReason": { "type": "string", "description": "Human-readable reason that goes with rejectCode." }
+        }
+      },
+      "Fill": {
+        "type": "object",
+        "required": ["orderId", "market", "price", "size", "makerAddress", "takerAddress"],
+        "properties": {
+          "orderId": { "type": "string" },
+          "market": { "type": "string" },
+          "price": { "type": "number" },
+          "size": { "type": "number" },
+          "makerAddress": { "$ref": "#/components/schemas/WalletAddress" },
+          "takerAddress": { "$ref": "#/components/schemas/WalletAddress" },
+          "id": { "type": "string" },
+          "makerOrderId": { "type": ["string", "null"] },
+          "takerOrderId": { "type": ["string", "null"] },
+          "feeAsset": { "type": ["string", "null"] },
+          "feeAmount": { "type": "number" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "description": "A fill as stored (POST /v1/orders). feeAmount is the taker fee; the maker paid nothing."
+      },
+      "Trade": { "$ref": "#/components/schemas/AccountFill" },
+      "Portfolio": {
+        "type": "object",
+        "required": ["address", "equity", "freeCollateral", "balances", "positions"],
+        "properties": {
+          "address": { "$ref": "#/components/schemas/WalletAddress" },
+          "laxOpeningResolution": {
+            "type": ["object", "null"],
+            "description": "New funded opening-claim conversion; never establishes historical origin.",
+            "required": ["method", "manifestSha256", "historicalOriginEstablished", "createdAt"],
+            "properties": {
+              "method": { "const": "funded_conversion" },
+              "manifestSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+              "historicalOriginEstablished": { "const": false },
+              "createdAt": { "type": "string", "format": "date-time" }
+            }
+          },
+          "equity": { "type": "number" },
+          "freeCollateral": { "type": "number" },
+          "balances": { "type": "array", "items": { "$ref": "#/components/schemas/Balance" } },
+          "positions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Position" },
+            "description": "Legacy perp positions; empty on spot-only accounts."
+          }
+        }
+      },
+      "TradingErrorCode": {
+        "type": "string",
+        "enum": ["VALIDATION_ERROR", "BAD_REQUEST", "INVALID_ORDER", "MARKET_NOT_FOUND", "MARKET_NOT_TRADING", "MARKET_PRE_OPEN", "NO_REFERENCE_PRICE", "ORDER_BELOW_MIN_SIZE", "ORDER_ABOVE_MAX_SIZE", "SIZE_STEP", "PRICE_TICK", "PRICE_OUT_OF_BAND", "SELL_DISABLED", "INSUFFICIENT_BALANCE", "LAX_PROVENANCE_REQUIRED", "QUOTE_AMOUNT_TOO_SMALL", "NO_LIQUIDITY", "REDUCE_ONLY", "RISK_LIMIT", "SETTLEMENT_FAILED", "CUSTODY_HOLD", "ASSET_HALTED", "ORDER_NOT_FOUND", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "CONFLICT", "RATE_LIMITED", "RESTRICTED_JURISDICTION", "INTERNAL_ERROR", "OPERATIONAL_PAUSED", "SERVICE_UNAVAILABLE"],
+        "description": "Each code with its HTTP status: VALIDATION_ERROR 400; BAD_REQUEST 400; INVALID_ORDER 400; MARKET_NOT_FOUND 400; MARKET_NOT_TRADING 400; MARKET_PRE_OPEN 400; NO_REFERENCE_PRICE 400; ORDER_BELOW_MIN_SIZE 400; ORDER_ABOVE_MAX_SIZE 400; SIZE_STEP 400; PRICE_TICK 400; PRICE_OUT_OF_BAND 400; SELL_DISABLED 400; INSUFFICIENT_BALANCE 400; LAX_PROVENANCE_REQUIRED 400; QUOTE_AMOUNT_TOO_SMALL 400; NO_LIQUIDITY 400; REDUCE_ONLY 400; RISK_LIMIT 400; SETTLEMENT_FAILED 400; CUSTODY_HOLD 400; ASSET_HALTED 400; ORDER_NOT_FOUND 400; UNAUTHORIZED 401; FORBIDDEN 403; NOT_FOUND 404; CONFLICT 409; RATE_LIMITED 429; RESTRICTED_JURISDICTION 451; INTERNAL_ERROR 500; OPERATIONAL_PAUSED 503; SERVICE_UNAVAILABLE 503. The trading API docs describe each one."
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error", "code"],
+        "properties": {
+          "error": { "description": "Human-readable message, a validation object for malformed input (code VALIDATION_ERROR), or the HTTP status name when message is present." },
+          "message": { "type": "string", "description": "Present on unknown routes and unexpected errors, with statusCode; error is then the HTTP status name." },
+          "statusCode": { "type": "integer" },
+          "code": {
+            "type": "string",
+            "description": "Stable machine-readable code, sent on every error with the HTTP status unchanged. Trading and session codes are listed in TradingErrorCode. Route-specific codes keep their values: STALE_TERMS_VERSION (409), the SIWE login codes (lowercase: malformed_message, domain_mismatch, address_mismatch, message_expired, nonce_missing, nonce_invalid, nonce_expired, signature_mismatch), and Fastify FST_ERR_* codes for malformed HTTP requests such as invalid JSON."
+          }
+        }
+      },
+      "AccountFill": {
+        "type": "object",
+        "description": "A fill from the authenticated account's side.",
+        "required": [
+          "id",
+          "orderId",
+          "market",
+          "role",
+          "price",
+          "size",
+          "notional",
+          "feeAmount",
+          "feeAsset",
+          "counterparty",
+          "createdAt"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "orderId": { "type": ["string", "null"], "description": "The account's order that produced the fill." },
+          "market": { "type": "string" },
+          "side": { "type": ["string", "null"], "enum": ["buy", "sell", null] },
+          "role": { "type": "string", "enum": ["maker", "taker"] },
+          "price": { "type": "number" },
+          "size": { "type": "number", "description": "Base units." },
+          "notional": { "type": "number", "description": "price * size, in the quote asset." },
+          "feeAmount": { "type": "number", "description": "Fee this account paid; 0 as maker." },
+          "feeAsset": { "type": "string", "description": "Quote asset of the market." },
+          "counterparty": { "$ref": "#/components/schemas/WalletAddress" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Balance": {
+        "type": "object",
+        "description": "LAX rows are distinct by chainId and tokenAddress. Only provenance=chain with an exact identity match is spendable. Unresolved rows have null identity; never pool or infer their origins.",
+        "required": ["asset", "amount", "total", "reserved", "available"],
+        "properties": {
+          "asset": { "type": "string", "description": "Asset symbol, e.g. USDC, SOL." },
+          "amount": { "type": "number", "description": "Same as total (kept for compatibility)." },
+          "amountRaw": { "type": "string", "pattern": "^-?[0-9]+$", "description": "Exact fixed-18 ledger integer." },
+          "amountExact": { "type": "string", "description": "Exact human quantity, decimal string." },
+          "availableRaw": { "type": "string", "pattern": "^[0-9]+$", "description": "Exact fixed-18 integer after open-order commitments; unresolved LAX remains unavailable regardless of this quantity." },
+          "availableExact": { "type": "string", "description": "Exact available human quantity, decimal string." },
+          "chainId": { "type": ["integer", "null"] },
+          "tokenAddress": { "type": ["string", "null"] },
+          "provenance": { "type": "string", "enum": ["chain", "unresolved", "pooled"] },
+          "total": { "type": "number", "description": "Ledger balance. Withdrawals are deducted when requested." },
+          "reserved": {
+            "type": "number",
+            "description": "Held by the account's resting limit orders (bids hold quote, asks hold base)."
+          },
+          "available": {
+            "type": "number",
+            "description": "total - reserved: usable by new orders, LP deposits and withdrawals."
+          }
+        }
+      },
+      "Position": {
+        "type": "object",
+        "properties": {
+          "symbol": { "type": "string" },
+          "side": { "type": "string" },
+          "size": { "type": "number" },
+          "entry": { "type": "number" },
+          "mark": { "type": "number" },
+          "pnl": { "type": "number" },
+          "leverage": { "type": "number" }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Malformed input, invalid signature, or rejected trading rule; code names the rule (TradingErrorCode)",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Unauthorized": {
+        "description": "Missing, invalid, or expired bearer session",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Forbidden": {
+        "description": "The requested account or object is not owned by the session wallet",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "RateLimited": {
+        "description": "Rate limit exceeded. RateLimit-Reset is an absolute Unix time in seconds; Retry-After is the wait in seconds.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    }
+  }
+}
