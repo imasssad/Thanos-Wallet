@@ -1,3 +1,4 @@
+import { IgniteUnavailable } from '../swaps/ignite-market-data';
 import type {
   BridgeStatus, SwapExecutionResult, SwapQuote, SwapQuoteRequest,
 } from '../types';
@@ -51,12 +52,10 @@ export function getIgniteDexUrl(params?: { symbol?: string; chain?: string }): s
 
 /* ─── Errors ──────────────────────────────────────────────────────────── */
 
-export class IgniteUnavailable extends Error {
-  constructor(message = 'Ignite DEX is unavailable') {
-    super(message);
-    this.name = 'IgniteUnavailable';
-  }
-}
+/** Re-exported, not redeclared: the market-data client owns this error and
+ *  carries a machine-readable code with it (restricted jurisdiction, rate
+ *  limited, and so on), which the Swap screens branch on. */
+export { IgniteUnavailable };
 
 /** Thrown by `LiveIgniteClient` for any method whose spec hasn't landed. */
 export class IgniteNotImplemented extends Error {
