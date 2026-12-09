@@ -229,8 +229,13 @@ export function TokenDetailModal({ sym, chainId, onClose }: {
       : null;
   const live = useLiveBalances(evmAddress, walletSource);
   const nonEvm = !chainRow && !makaluOnly && (token.chain === 'Bitcoin' || token.chain === 'Solana' || token.chain === 'Cosmos');
+  /* A Lithic token is read through the gateway, not with balanceOf, and its
+     own screen (NativeAssetModal) is what shows that balance. Here it must
+     not fall through to the native-coin branch, which would print a 0. */
+  const lithicToken = !!token.lithic;
   const [bal, setBal] = useState<BalState>({ state: 'loading' });
   useEffect(() => {
+    if (lithicToken) { setBal({ state: 'offline' }); return; }
     if (!evmAddress || (!chainRow && !nonEvm)) { setBal({ state: 'offline' }); return; }
     if (nonEvm) {
       if (live.loading) { setBal({ state: 'loading' }); return; }
@@ -250,7 +255,7 @@ export function TokenDetailModal({ sym, chainId, onClose }: {
     })().catch(() => { if (!cancel) setBal({ state: 'offline' }); });
     return () => { cancel = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [evmAddress, chainRow?.chainId, token.sym, token.address, nonEvm, live.loading]);
+  }, [evmAddress, chainRow?.chainId, token.sym, token.address, nonEvm, lithicToken, live.loading]);
   const balUsd = bal.state === 'ok' && price != null ? bal.qtyNum * price : null;
 
   /* Activity for this token — the wallet's history (lib/tx-store.ts: its
@@ -468,6 +473,21 @@ export function TokenDetailModal({ sym, chainId, onClose }: {
                 <ExternalLink size={13}/>
               </a>
             </DetailRow>
+          ) : token.lithic && token.nativeTarget ? (
+            /* A Lithic token has no ERC-20 contract: it is reached through the
+               LithoVM gateway at its own target. Saying "Native coin" here was
+               wrong — on Lithosphere only LITHO is native, the gas and
+               governance coin (client, 2026-12-05). */
+            <>
+              <DetailRow label="Native contract">
+                <span style={{ fontFamily: 'Geist Mono, monospace', fontSize: 12 }}>
+                  {token.nativeTarget.slice(0, 8)}…{token.nativeTarget.slice(-6)}
+                </span>
+              </DetailRow>
+              <DetailRow label="Read through">
+                <span style={{ fontFamily: 'Geist Mono, monospace', fontSize: 12 }}>Native gateway 0x…f000</span>
+              </DetailRow>
+            </>
           ) : (
             <DetailRow label="Contract address">{canon ? 'Native coin' : '—'}</DetailRow>
           )}
