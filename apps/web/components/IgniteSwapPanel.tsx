@@ -11,6 +11,8 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { TokenIcon } from './TokenIcon';
+import { IgniteTradePanel } from './IgniteTradePanel';
+import { useIgniteReach } from '../lib/ignite-trading';
 import {
   findRoute, forDisplay, routeTargets, useIgnitePairs, useIgniteQuote, type IgniteRoute,
 } from '../lib/ignite-prices';
@@ -61,6 +63,9 @@ export function IgniteSwapPanel() {
   }, [routes]);
 
   const route: IgniteRoute | null = useMemo(() => findRoute(routes, from, to), [routes, from, to]);
+  /** Whether this browser can reach Ignite's trading API at all. The price
+   *  side goes through our proxy; trading cannot (see lib/ignite-trading). */
+  const { reach, markets } = useIgniteReach(true);
   const { loading, quote, error } = useIgniteQuote(route, amount, true);
   /** The market's own base and quote, for any line that quotes a price in
    *  the book's terms rather than the user's direction. */
@@ -154,20 +159,34 @@ export function IgniteSwapPanel() {
         </div>
       )}
 
-      {/* Custody. Thanos is a self-custody wallet; Ignite is not a swap
-          contract but an exchange that holds funds while they trade. The
-          user is told before, not after. */}
-      <div style={{
-        marginTop: 16, padding: '10px 12px', borderRadius: 10,
-        background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)',
-        fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5,
-      }}>
-        <strong style={{ color: 'var(--text-primary)' }}>Prices are live from Ignite. Trading isn’t open in the wallet yet.</strong>
-        <div style={{ marginTop: 4 }}>
-          Ignite is an order book that holds funds while they trade: swapping there means depositing
-          into Ignite’s custody first, and withdrawing afterwards. That step is being built.
+      {/* Custody and trading. Ignite is not a swap contract but an exchange
+          that holds funds while they trade, so the user is told before, not
+          after — and the trading panel appears only where the browser can
+          actually reach the trading API. */}
+      {reach === 'ok' ? (
+        <IgniteTradePanel route={route} quote={quote} amount={amount} markets={markets}/>
+      ) : (
+        <div style={{
+          marginTop: 16, padding: '10px 12px', borderRadius: 10,
+          background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)',
+          fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5,
+        }}>
+          <strong style={{ color: 'var(--text-primary)' }}>{
+            reach === 'restricted'
+              ? 'Prices are live from Ignite. Trading isn’t available in this location.'
+              : 'Prices are live from Ignite. Trading isn’t open in this browser yet.'
+          }</strong>
+          <div style={{ marginTop: 4 }}>
+            {reach === 'restricted'
+              ? 'Ignite decides where it may be used from your own connection, and it has declined this one. Prices stay visible.'
+              : 'Ignite’s trading API does not yet accept requests from a browser on this domain, so signing in and placing orders are only possible in the desktop app and the extension. Prices work everywhere.'}
+          </div>
+          <div style={{ marginTop: 4 }}>
+            Ignite is an order book that holds funds while they trade: trading there means depositing
+            into Ignite’s custody first, and withdrawing afterwards.
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 }
