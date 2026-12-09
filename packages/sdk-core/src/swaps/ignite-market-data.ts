@@ -349,8 +349,14 @@ export interface BookQuote {
   readonly spend: string;
   /** What the book pays out for it, rounded down. */
   readonly receive: string;
-  /** Average executed price, quote per base. */
+  /** Average executed price, quote per base — the market's own convention,
+   *  the same way round whichever side was traded. */
   readonly price: string;
+  /** What one unit of what the user spends buys of what they receive. This
+   *  is the only rate that reads correctly in the trade's own direction:
+   *  `price` is quote-per-base, so on a buy it is the inverse of what the
+   *  screen wants to say. */
+  readonly unitRate: string;
   /** The last level touched — the cap a limit IOC order has to allow. */
   readonly worstPrice: string;
   /** How many levels the trade would eat. */
@@ -416,6 +422,7 @@ export function quoteFromBook(book: IgniteOrderbook, side: IgniteSide, amount: s
     spend: fromScaledBigInt(filled, SCALE),
     receive: fromScaledBigInt(received, SCALE),
     price: fromScaledBigInt((quote * ONE) / base, SCALE),
+    unitRate: fromScaledBigInt((received * ONE) / filled, SCALE),
     worstPrice: fromScaledBigInt(worst, SCALE),
     levels: used,
     complete: remaining === 0n,

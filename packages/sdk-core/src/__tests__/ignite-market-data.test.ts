@@ -57,6 +57,18 @@ describe('pricing a swap from the book', () => {
     expect(q.complete).toBe(true);
   });
 
+  it('reports the rate in the direction the user is trading', () => {
+    // Buying LAX with USDC at 2 USDC each: the market price is 2 (quote per
+    // base), but what the screen must say is "1 USDC buys 0.5 LAX".
+    const buy = quoteFromBook(SIMPLE, 'buy', '50');
+    expect(buy.price).toBe('2');
+    expect(buy.unitRate).toBe('0.5');
+    // Selling, the two agree: 1 LAX gets 1.9 USDC.
+    const sell = quoteFromBook(SIMPLE, 'sell', '10');
+    expect(sell.price).toBe('1.9');
+    expect(sell.unitRate).toBe('1.9');
+  });
+
   it('sells into the bids', () => {
     const q = quoteFromBook(SIMPLE, 'sell', '10');
     expect(q.spend).toBe('10');       // 10 LAX in
