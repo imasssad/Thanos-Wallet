@@ -318,9 +318,9 @@ test.describe('Swap — depositing into Ignite', () => {
     await expect(page.getByText('ethereum (chain 1)')).toBeVisible();
     await expect(page.getByText('5 USDC')).toBeVisible();
     await expect(page.getByText('12 confirmations')).toBeVisible();
-    // The wallet does not send it, and says why.
-    await expect(page.getByText(/Send it yourself, from the Send screen/)).toBeVisible();
-    await expect(page.getByText(/publishes no endpoint for starting a withdrawal/)).toBeVisible();
+    // The warnings that belong to an address someone can send to.
+    await expect(page.getByText(/Send USDC on ethereum and nothing else/)).toBeVisible();
+    await expect(page.getByText(/publishes no endpoint for starting a withdrawal/).first()).toBeVisible();
   });
 
   test('checks an amount against the venue’s minimum before anything is sent', async ({ page }) => {
@@ -355,5 +355,70 @@ test.describe('Swap — depositing into Ignite', () => {
     await page.getByLabel('Chain to deposit on').selectOption('1');
     await expect(page.getByText('0x01dDd01Ba9C32795a39cfDa71184958d47E0a08E')).toBeVisible();
     await expect(page.getByText('0xbd79b7db6f70979df7f4124e161eb3586085d140')).toBeVisible();
+  });
+});
+
+test.describe('Swap — sending a deposit from the wallet', () => {
+  /** A chain the wallet signs on, with a token Ignite describes fully. */
+  async function openDeposit(page: Page): Promise<void> {
+    await withIgnite(page);
+    await openSwap(page);
+    await page.getByRole('button', { name: 'How to get funds into Ignite' }).click();
+    await page.getByLabel('Asset to deposit').selectOption('USDC');
+  }
+
+  test('will not send below Ignite’s minimum, and says why', async ({ page }) => {
+    await openDeposit(page);
+    await page.getByLabel(/Amount of USDC to deposit/).fill('1');
+    await expect(page.getByText(/smallest USDC deposit on ethereum is 5/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Send .* from this wallet/ })).toHaveCount(0);
+  });
+
+  test('confirms the escrow address, the chain and the funding account before sending', async ({ page }) => {
+    await openDeposit(page);
+    await page.getByLabel(/Amount of USDC to deposit/).fill('25');
+    await page.getByRole('button', { name: /Send 25 USDC from this wallet/ }).click();
+
+    // Everything that decides whether this is the right transfer is on screen.
+    await expect(page.getByText(/Send 25 USDC to Ignite on Ethereum\?/)).toBeVisible();
+    // The address is on screen twice on purpose — in the route details and
+    // again in the confirmation, so it is never approved unseen.
+    await expect(page.getByText('0x01dDd01Ba9C32795a39cfDa71184958d47E0a08E')).toHaveCount(2);
+    await expect(page.getByText('0x01dDd01Ba9C32795a39cfDa71184958d47E0a08E').last()).toBeVisible();
+    await expect(page.getByText(/Ignite’s escrow, not an address of yours/)).toBeVisible();
+    await expect(page.getByText(/credits the account that sends/)).toBeVisible();
+    await expect(page.getByText(/This leaves self-custody/)).toBeVisible();
+    // Said in the confirmation as well as the standing notice below it.
+    await expect(page.getByText(/publishes no endpoint for starting a withdrawal/)).toHaveCount(2);
+
+    // And it is still only a confirmation: nothing has been sent.
+    await expect(page.getByRole('button', { name: 'Send deposit' })).toBeVisible();
+    // 'Back' is also the modal's own control and the backup nudge's, so
+    // take the one inside the confirmation.
+    await page.getByRole('button', { name: 'Back', exact: true }).last().click();
+    await expect(page.getByRole('button', { name: /Send 25 USDC from this wallet/ })).toBeVisible();
+  });
+
+  test('drops a pending confirmation when the route changes underneath it', async ({ page }) => {
+    await openDeposit(page);
+    await page.getByLabel(/Amount of USDC to deposit/).fill('25');
+    await page.getByRole('button', { name: /Send 25 USDC from this wallet/ }).click();
+    await expect(page.getByRole('button', { name: 'Send deposit' })).toBeVisible();
+
+    // A confirmation names one transfer; changing the amount must void it.
+    await page.getByLabel(/Amount of USDC to deposit/).fill('30');
+    await expect(page.getByRole('button', { name: 'Send deposit' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Send 30 USDC from this wallet/ })).toBeVisible();
+  });
+
+  test('offers no send at all for a route Ignite did not describe', async ({ page }) => {
+    await withIgnite(page);
+    await openSwap(page);
+    await page.getByRole('button', { name: 'How to get funds into Ignite' }).click();
+    await page.getByLabel('Asset to deposit').selectOption('LAX');
+    await page.getByLabel('Chain to deposit on').selectOption('9005');
+    await expect(page.getByText(/The wallet can’t set this deposit up/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /from this wallet/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Send deposit' })).toHaveCount(0);
   });
 });
