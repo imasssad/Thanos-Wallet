@@ -17,6 +17,8 @@ import { coinColor } from './portfolio';
 import {
   findRoute, forDisplay, routeTargets, useIgnitePairs, useIgniteQuote, type IgniteRoute,
 } from './ignite-prices';
+import { IgniteTradePanel } from './IgniteTradePanel';
+import { useIgniteReach } from './ignite-trading';
 
 /** Opening pair: buying LAX with USDC is the side of LAX_USDC that has
  *  depth. Falls back to the first route Ignite lists. */
@@ -52,6 +54,9 @@ export function IgniteSwapPanel() {
   }, [routes]);
 
   const route: IgniteRoute | null = useMemo(() => findRoute(routes, from, to), [routes, from, to]);
+  /** Whether Ignite will deal with this machine at all — it answers that
+   *  from the user's own IP, and 451 is an answer worth showing. */
+  const { reach, markets } = useIgniteReach(true);
   const { loading, quote, error } = useIgniteQuote(route, amount, true);
   /** The market's own base and quote, for any line that quotes a price in
    *  the book's terms rather than the user's direction. */
@@ -152,20 +157,31 @@ export function IgniteSwapPanel() {
         </div>
       )}
 
-      {/* Custody. Thanos is a self-custody wallet; Ignite is not a swap
-          contract but an exchange that holds funds while they trade. The
-          user is told before, not after. */}
-      <div style={{
-        marginTop: 16, padding: '10px 12px', borderRadius: 10,
-        background: 'var(--bg-elevated)', border: '1px solid var(--border-default)',
-        fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5,
-      }}>
-        <strong style={{ color: 'var(--text-primary)' }}>Prices are live from Ignite. Trading isn’t open in the wallet yet.</strong>
-        <div style={{ marginTop: 4 }}>
-          Ignite is an order book that holds funds while they trade: swapping there means depositing
-          into Ignite’s custody first, and withdrawing afterwards. That step is being built.
+      {/* Custody and trading. Ignite is not a swap contract but an exchange
+          that holds funds while they trade, so the user is told before, not
+          after. */}
+      {reach === 'ok' ? (
+        <IgniteTradePanel route={route} quote={quote} amount={amount} markets={markets}/>
+      ) : (
+        <div style={{
+          marginTop: 16, padding: '10px 12px', borderRadius: 10,
+          background: 'var(--bg-elevated)', border: '1px solid var(--border-default)',
+          fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5,
+        }}>
+          <strong style={{ color: 'var(--text-primary)' }}>{
+            reach === 'restricted'
+              ? 'Prices are live from Ignite. Trading isn’t available in this location.'
+              : reach === 'probing'
+                ? 'Prices are live from Ignite.'
+                : 'Prices are live from Ignite. Its trading API is not answering right now.'
+          }</strong>
+          <div style={{ marginTop: 4 }}>
+            {reach === 'restricted'
+              ? 'Ignite decides where it may be used from your own connection, and it has declined this one. Prices stay visible.'
+              : 'Ignite is an order book that holds funds while they trade: trading there means depositing into Ignite’s custody first, and withdrawing afterwards.'}
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 }

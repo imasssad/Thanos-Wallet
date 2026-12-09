@@ -74,88 +74,129 @@ const createWindow = () => {
      enumerate the device. Other vendors stay denied. */
   const sess = win.webContents.session;
 
-  /* CORS shim for the Lithosphere RPC nodes. Their preflight handling is
-     broken upstream: OPTIONS to rpc.litho.ai / rpc-2 is answered by the
-     Tendermint index page with no Access-Control-Allow-Origin, and
-     Electron renderers enforce CORS exactly like a browser — so every
-     ethers JSON-RPC POST (application/json => preflight required) was
-     blocked before it left the app. This is why sends failed while
-     receives (indexer-fed) worked. Scoped to exactly these hosts; the
-     web app solves the same problem with a same-origin Next proxy. */
-  const LITHO_RPC_URLS = ['https://rpc.litho.ai/*', 'https://rpc-2.litho.ai/*', 'https://rpc-3.litho.ai/*'];
-  sess.webRequest.onHeadersReceived({ urls: LITHO_RPC_URLS }, (details, callback) => {
-    const headers: Record<string, string | string[]> = { ...(details.responseHeaders ?? {}) };
-    // Drop any existing variants (case differs per server) before injecting.
-    for (const k of Object.keys(headers)) {
-      if (k.toLowerCase().startsWith('access-control-')) delete headers[k];
-    }
-    headers['Access-Control-Allow-Origin']  = ['*'];
-    headers['Access-Control-Allow-Methods'] = ['GET, POST, OPTIONS'];
-    headers['Access-Control-Allow-Headers'] = ['Content-Type, Accept, Origin'];
-    callback({ responseHeaders: headers });
-  });
+  /* CORS shims, in ONE listener on purpose.
+     ──────────────────────────────────────────────────────────────────────
+     Electron keeps only the LAST listener registered for a webRequest
+     event on a session: a second onHeadersReceived call silently replaces
+     the first, filters and all. This file used to call it once per host,
+     so only the host registered last was ever shimmed and the others were
+     dead code that looked right (verified in a packaged-equivalent run:
+     with two listeners on different URL filters, only the second fires).
+     Everything that needs a response header rewritten therefore goes in
+     the table below, and this is the only place that may register it.
 
-  /* CORS shim for the Quantt API — different root cause than the RPC shim
-     above (that's missing headers entirely; this is a header that's present
-     but scoped too narrowly), same fix. packages/sdk-core's QuanttClient
-     (apps/desktop/src/renderer/quantt.ts wraps it) calls api.quantts.ai
-     straight from this renderer, which — like the RPC nodes — enforces CORS
-     exactly like a browser. Quantt's own docs say the API replies with
-     `access-control-allow-origin: https://thanos.fi` only; a packaged
-     desktop build's renderer origin is file://, not that, so every request
-     (sign-in included) would be network-successful but CORS-blocked from
-     the JS that issued it, with no auth header set anywhere to make a
-     wildcard origin unsafe here (Bearer token, not cookies). Never caught
-     before because this class of bug is invisible outside a packaged
-     build — dev mode's localhost origin has the exact same problem, just
-     nobody's tested a from-scratch Quantt sign-in against a dev build
-     against this exact origin check either. */
-  sess.webRequest.onHeadersReceived({ urls: ['https://api.quantts.ai/*'] }, (details, callback) => {
-    const headers: Record<string, string | string[]> = { ...(details.responseHeaders ?? {}) };
-    for (const k of Object.keys(headers)) {
-      if (k.toLowerCase().startsWith('access-control-')) delete headers[k];
-    }
-    headers['Access-Control-Allow-Origin']  = ['*'];
-    headers['Access-Control-Allow-Methods'] = ['GET, POST, PATCH, DELETE, OPTIONS'];
-    headers['Access-Control-Allow-Headers'] = ['Content-Type, Accept, Origin, Authorization'];
-    callback({ responseHeaders: headers });
-  });
-  /* CORS shim for Thanos MultiSig's indexer (Litho Vault): it answers
-     same-origin requests only and sends no Access-Control-Allow-Origin, so
-     this file:// renderer's reads and gas-free approval POSTs were blocked.
-     The web app proxies it through thanos.fi instead. Scoped to the indexer
-     path (VITE_MULTISIG_INDEXER_URL in apps/desktop/.env.production). */
-  sess.webRequest.onHeadersReceived({ urls: ['https://lithovault.ai/indexer/*'] }, (details, callback) => {
-    const headers: Record<string, string | string[]> = { ...(details.responseHeaders ?? {}) };
-    for (const k of Object.keys(headers)) {
-      if (k.toLowerCase().startsWith('access-control-')) delete headers[k];
-    }
-    headers['Access-Control-Allow-Origin']  = ['*'];
-    headers['Access-Control-Allow-Methods'] = ['GET, POST, OPTIONS'];
-    headers['Access-Control-Allow-Headers'] = ['Content-Type, Accept, Origin'];
-    callback({ responseHeaders: headers });
-  });
-  /* CORS shim for Ignite's public market data (the Swap screen's live
-     prices): api.ignite.trade answers any origin's request but sends no
-     Access-Control-Allow-Origin, so this file:// renderer's reads were
-     blocked. The web app proxies the same routes through thanos.fi
-     (apps/web/next.config.js) because a browser gives it no other option.
-     Scoped to /v1/market-data/ on purpose. Those routes are public and
-     anonymous; the trading API is neither, and it decides what a caller may
-     do from the caller's IP. Reaching it from here is correct — the request
-     leaves the user's own machine — but it needs a signed-in session and a
-     deliberate review of that jurisdiction check, not a wildcard added
-     ahead of time. */
-  sess.webRequest.onHeadersReceived({ urls: ['https://api.ignite.trade/v1/market-data/*'] }, (details, callback) => {
-    const headers: Record<string, string | string[]> = { ...(details.responseHeaders ?? {}) };
-    for (const k of Object.keys(headers)) {
-      if (k.toLowerCase().startsWith('access-control-')) delete headers[k];
-    }
-    headers['Access-Control-Allow-Origin']  = ['*'];
-    headers['Access-Control-Allow-Methods'] = ['GET, OPTIONS'];
-    headers['Access-Control-Allow-Headers'] = ['Content-Type, Accept, Origin'];
-    callback({ responseHeaders: headers });
-  });
+     Each entry says which hosts it covers and what the renderer may send.
+     The origin is '*' throughout because this renderer's own origin is
+     file:// in a packaged build, which no upstream will ever name, and
+     none of these APIs authenticate with cookies — they use bearer tokens
+     the renderer attaches deliberately, so a wildcard origin grants a
+     drive-by page nothing it could not already request. */
+  interface CorsRule {
+    readonly urls: string[];
+    readonly methods: string;
+    readonly headers: string;
+    /** Answer the browser's preflight ourselves — for upstreams that reject
+     *  or ignore OPTIONS, where rewriting headers alone is not enough
+     *  because the preflight's STATUS is what the browser checks. */
+    readonly answerPreflight?: boolean;
+  }
+
+  const CORS_RULES: CorsRule[] = [
+    /* The Lithosphere RPC nodes. Their preflight handling is broken
+       upstream: OPTIONS to rpc.litho.ai / rpc-2 is answered by the
+       Tendermint index page with no Access-Control-Allow-Origin, and
+       Electron renderers enforce CORS exactly like a browser — so every
+       ethers JSON-RPC POST (application/json => preflight required) was
+       blocked before it left the app. This is why sends failed while
+       receives (indexer-fed) worked. The web app solves the same problem
+       with a same-origin Next proxy. */
+    {
+      urls: ['https://rpc.litho.ai/*', 'https://rpc-2.litho.ai/*', 'https://rpc-3.litho.ai/*'],
+      methods: 'GET, POST, OPTIONS',
+      headers: 'Content-Type, Accept, Origin',
+      answerPreflight: true,
+    },
+    /* The Quantt API — different root cause than the RPC nodes (that is
+       missing headers entirely; this is a header present but scoped too
+       narrowly), same fix. packages/sdk-core's QuanttClient
+       (src/renderer/quantt.ts wraps it) calls api.quantts.ai straight from
+       this renderer. Quantt's own docs say the API replies with
+       `access-control-allow-origin: https://thanos.fi` only; a packaged
+       build's renderer origin is file://, not that, so every request
+       (sign-in included) is network-successful but CORS-blocked from the JS
+       that issued it. Bearer token, not cookies. */
+    {
+      urls: ['https://api.quantts.ai/*'],
+      methods: 'GET, POST, PATCH, DELETE, OPTIONS',
+      headers: 'Content-Type, Accept, Origin, Authorization',
+    },
+    /* Thanos MultiSig's indexer (Litho Vault): it answers same-origin
+       requests only and sends no Access-Control-Allow-Origin, so this
+       renderer's reads and gas-free approval POSTs were blocked. The web
+       app proxies it through thanos.fi instead. Scoped to the indexer path
+       (VITE_MULTISIG_INDEXER_URL in apps/desktop/.env.production). */
+    {
+      urls: ['https://lithovault.ai/indexer/*'],
+      methods: 'GET, POST, OPTIONS',
+      headers: 'Content-Type, Accept, Origin',
+    },
+    /* Ignite — prices AND trading. api.ignite.trade answers any origin's
+       request but sends no Access-Control-Allow-Origin at all, so without
+       this the Swap screen cannot read a single reply.
+
+       The trading routes are included here and deliberately NOT proxied
+       anywhere: Ignite decides what a caller may do from the CALLER'S IP,
+       and a desktop renderer talks to it from the user's own machine, so
+       the check reads the user. (The web app may only proxy the public
+       market-data routes for exactly this reason — routing a trade through
+       thanos.fi would answer a compliance question with our server's
+       jurisdiction instead of the user's.)
+
+       The session is a bearer token the renderer attaches per request, and
+       answering the preflight is required: those requests carry
+       Authorization and application/json, so the browser always sends
+       OPTIONS first, and Ignite does not answer it. */
+    {
+      urls: ['https://api.ignite.trade/*'],
+      methods: 'GET, POST, DELETE, OPTIONS',
+      headers: 'Content-Type, Accept, Origin, Authorization',
+      answerPreflight: true,
+    },
+  ];
+
+  /** Does an Electron URL pattern ('https://host/path/*') cover this URL? */
+  const matches = (pattern: string, url: string): boolean => {
+    const i = pattern.indexOf('*');
+    return i === -1 ? pattern === url : url.startsWith(pattern.slice(0, i));
+  };
+
+  sess.webRequest.onHeadersReceived(
+    { urls: CORS_RULES.flatMap(r => r.urls) },
+    (details, callback) => {
+      const rule = CORS_RULES.find(r => r.urls.some(u => matches(u, details.url)));
+      if (!rule) { callback({}); return; }
+
+      const headers: Record<string, string | string[]> = { ...(details.responseHeaders ?? {}) };
+      // Drop any existing variants (case differs per server) before injecting.
+      for (const k of Object.keys(headers)) {
+        if (k.toLowerCase().startsWith('access-control-')) delete headers[k];
+      }
+      headers['Access-Control-Allow-Origin']  = ['*'];
+      headers['Access-Control-Allow-Methods'] = [rule.methods];
+      headers['Access-Control-Allow-Headers'] = [rule.headers];
+      headers['Access-Control-Max-Age']       = ['600'];
+
+      // A preflight the upstream refuses (404/405, or a 200 HTML page) fails
+      // the request however good the headers are, because the browser checks
+      // its status too. Where the rule says so, this answers it.
+      if (rule.answerPreflight && details.method === 'OPTIONS') {
+        callback({ responseHeaders: headers, statusLine: 'HTTP/1.1 204 No Content' });
+        return;
+      }
+      callback({ responseHeaders: headers });
+    },
+  );
+
   sess.setPermissionRequestHandler((_wc, permission, callback) => {
     const p = String(permission);
     callback(p === 'hid' || p === 'usb');
