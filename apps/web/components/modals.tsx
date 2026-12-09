@@ -5,6 +5,7 @@ import {
   byLargestAmount,
 } from '@thanos/sdk-core';
 import { refreshSwapProviders } from '../lib/swap-providers';
+import { IgniteSwapPanel } from './IgniteSwapPanel';
 import { describeQuoteFailure, describePartialFailure } from '../lib/swap-errors';
 import { useLithicTokens } from '../lib/native-lax';
 
@@ -2292,6 +2293,22 @@ function CrossChainSwap({ bridge }: { bridge: boolean }) {
  *  DEX quotes on Lithosphere Mainnet; the modal says so instead of quoting. */
 const SWAP_LIVE = false;
 
+/** Live Ignite prices are behind the same server-side flag as the Ignite
+ *  provider itself (services/api /swap-providers), which defaults off. The
+ *  screen keeps its "coming soon" copy until that flag is turned on, so this
+ *  ships dark and is switched on when the rest of the flow is ready. */
+function useIgniteEnabled(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void refreshSwapProviders()
+      .then(p => { if (!cancelled) setOn(p.ignite); })
+      .catch(() => { /* unreachable server keeps it off */ });
+    return () => { cancelled = true; };
+  }, []);
+  return on;
+}
+
 export function SwapModal({ onClose, initialFrom, fullScreen }: {
   onClose: () => void;
   /** Pre-select the FROM asset (e.g. opened from a token detail screen). */
@@ -2300,6 +2317,9 @@ export function SwapModal({ onClose, initialFrom, fullScreen }: {
   fullScreen?: boolean;
 }) {
   const wallet = useWallet();
+  /** When the server turns Ignite on, the same-chain tab is its live book
+   *  (IgniteSwapPanel) rather than the placeholder below. */
+  const igniteEnabled = useIgniteEnabled();
   const [from, setFrom] = useState(initialFrom ?? 'LITHO');
   const [to, setTo]     = useState(initialFrom === 'LitBTC' ? 'LITHO' : 'LitBTC');
   const [amt, setAmt]   = useState('100');
@@ -2619,7 +2639,9 @@ export function SwapModal({ onClose, initialFrom, fullScreen }: {
       <div className="modal-body">
         <SwapTabs mode={mode} setMode={setMode}/>
         {(MULTX_CONFIG.enabled && mode === 'bridge') ? <MultXBridge/>
-          : mode === 'cross' ? <CrossChainSwap bridge={false}/> : !SWAP_LIVE ? (
+          : mode === 'cross' ? <CrossChainSwap bridge={false}/>
+          : igniteEnabled ? <IgniteSwapPanel/>
+          : !SWAP_LIVE ? (
           <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: 13, lineHeight: 1.5, padding: '18px 4px' }}>
             <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>Swap is coming soon</div>
             Swaps will open on Lithosphere. Until then, send and receive work as usual.

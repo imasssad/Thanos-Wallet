@@ -56,6 +56,25 @@ export function toScaledBigInt(value: unknown, decimals = 18): bigint {
   return negative ? -scaled : scaled;
 }
 
+/**
+ * Scaled BigInt back to a plain decimal string — the inverse of
+ * `toScaledBigInt`, so an amount can make the round trip without ever
+ * becoming a Number.
+ *
+ * Trailing zeros in the fraction are dropped ("1.50" → "1.5", "2.0" → "2")
+ * because they carry no value and the wire format has no fixed width.
+ */
+export function fromScaledBigInt(scaled: bigint, decimals = 18): string {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) {
+    throw new InvalidAmount(String(scaled), `implausible decimals ${decimals}`);
+  }
+  const negative = scaled < 0n;
+  const digits = (negative ? -scaled : scaled).toString().padStart(decimals + 1, '0');
+  const whole = digits.slice(0, digits.length - decimals);
+  const fraction = decimals === 0 ? '' : digits.slice(digits.length - decimals).replace(/0+$/, '');
+  return `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`;
+}
+
 /** Exact comparison of two decimal strings: -1, 0 or 1 (sort order). */
 export function compareDecimalStrings(a: unknown, b: unknown, decimals = 18): -1 | 0 | 1 {
   const x = toScaledBigInt(a, decimals);

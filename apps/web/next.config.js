@@ -89,6 +89,14 @@ const nextConfig = {
     return [
       // Lithic tokens on LITHO mainnet are read through the LithoVM gateway
       // at this RPC, which sends no CORS headers either.
+      // Ignite's API sends no access-control-allow-origin for our host, so a
+      // browser cannot call it directly. Only the PUBLIC market-data routes
+      // are proxied, never the trading API: those are geo-restricted by the
+      // caller's IP, and routing them through our server would answer with
+      // our location instead of the user's — a jurisdiction control is not
+      // ours to route around. Market data is not geo-blocked at all
+      // (Ignite, 2026-12-08), so proxying it changes nothing but CORS.
+      { source: '/ignite/v1/market-data/:path*', destination: 'https://api.ignite.trade/v1/market-data/:path*' },
       { source: '/rpc/litho',    destination: 'https://rpc-mainnet.litho.ai/' },
       { source: '/rpc/makalu',   destination: 'https://rpc.litho.ai/' },
       { source: '/rpc/makalu-2', destination: 'https://rpc-2.litho.ai/' },
