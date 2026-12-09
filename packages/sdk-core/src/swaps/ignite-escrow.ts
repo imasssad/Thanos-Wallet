@@ -278,6 +278,32 @@ export function depositTargetFor(
   };
 }
 
+/**
+ * Everything that must stop a deposit SEND, in the order a user meets it.
+ *
+ * Shared by every client because each one of these is the last thing
+ * between a user and funds that cannot be recalled, and the sentences
+ * should not drift between four implementations. `canSign` is the one
+ * thing only the client knows: whether its own signer handles this chain.
+ */
+export function depositSendRefusals(
+  target: DepositTarget | null,
+  amount: string,
+  options: { readonly canSign: boolean },
+): string[] {
+  if (!target) return ['Pick an asset and a chain Ignite can take.'];
+  const problems = [...depositAmountProblems(amount.trim(), target)];
+  if (!options.canSign) {
+    problems.push(`This wallet cannot sign on ${target.chain} (chain ${target.chainId}), so it cannot send this deposit.`);
+  }
+  if (!target.native && !target.tokenAddress) {
+    // depositTargetFor already refuses this; checked again because this is
+    // the last gate before a signature.
+    problems.push('Ignite published no token contract for this route.');
+  }
+  return problems;
+}
+
 /** A base-units integer as a human decimal string. */
 function fromRaw(raw: string, decimals: number): string {
   const negative = raw.startsWith('-');
