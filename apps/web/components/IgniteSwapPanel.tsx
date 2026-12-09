@@ -12,7 +12,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { TokenIcon } from './TokenIcon';
 import {
-  findRoute, forDisplay, useIgnitePairs, useIgniteQuote, type IgniteRoute,
+  findRoute, forDisplay, routeTargets, useIgnitePairs, useIgniteQuote, type IgniteRoute,
 } from '../lib/ignite-prices';
 
 /** Opening pair: buying LAX with USDC is the side of LAX_USDC that has
@@ -66,12 +66,8 @@ export function IgniteSwapPanel() {
    *  the book's terms rather than the user's direction. */
   const [baseSym, quoteSym] = (route?.tickerId ?? '_').split('_');
 
-  /** The assets this `from` can actually be traded into. Offering a `to`
-   *  with no market would only produce an error the user cannot fix. */
-  const toOptions = useMemo(() => {
-    const list = routes.filter(r => r.from.toUpperCase() === from.toUpperCase()).map(r => r.to);
-    return [...new Set(list)].sort((a, b) => a.localeCompare(b));
-  }, [routes, from]);
+  /** The assets this `from` can actually be traded into. */
+  const toOptions = useMemo(() => routeTargets(routes, from), [routes, from]);
 
   useEffect(() => {
     if (toOptions.length && !toOptions.some(s => s.toUpperCase() === to.toUpperCase())) setTo(toOptions[0]);
