@@ -1,0 +1,184 @@
+/**
+ * The Swap screen's live half: real Ignite prices, walked out of the order
+ * book, for a pair the user picks.
+ *
+ * What this screen deliberately does NOT do yet is place the order. Ignite is
+ * a custodial venue — funds have to be deposited into an Ignite vault before
+ * anything can trade — and sign-in, deposits and withdrawals are the next
+ * step. Showing a live price while saying plainly that trading is not open
+ * yet is honest; a Swap button that cannot swap would not be.
+ *
+ * Mirrors apps/web and apps/desktop's panel; the arithmetic, the route list
+ * and the error wording are sdk-core's, shared by all three. The popup keeps
+ * its own controls — a native <select> beside a TokenAvatar is what every
+ * other sheet here uses.
+ */
+import React, { useEffect, useMemo, useState } from 'react';
+import { TokenAvatar } from './TokenAvatar';
+import {
+  findRoute, forDisplay, routeTargets, useIgnitePairs, useIgniteQuote, type IgniteRoute,
+} from '../../lib/ignite-prices';
+
+/** Opening pair: buying LAX with USDC is the side of LAX_USDC that has
+ *  depth. Falls back to the first route Ignite lists. */
+const PREFERRED_FROM = 'USDC';
+const PREFERRED_TO = 'LAX';
+
+function Row({ label, children, muted }: { label: string; children: React.ReactNode; muted?: boolean }) {
+  return (
+    <div style={{
+      display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 6,
+      fontSize: 14, color: muted ? 'var(--text-muted)' : 'var(--text-secondary)',
+    }}>
+      <span>{label}</span>
+      <span style={{ fontWeight: 700, color: muted ? 'var(--text-secondary)' : 'var(--text-primary)', textAlign: 'right' }}>
+        {children}
+      </span>
+    </div>
+  );
+}
+
+export function IgniteSwapPanel() {
+  const { loading: pairsLoading, routes, symbols, error: pairsError } = useIgnitePairs(true);
+  const [from, setFrom] = useState(PREFERRED_FROM);
+  const [to, setTo] = useState(PREFERRED_TO);
+  const [amount, setAmount] = useState('');
+
+  // Once the pair list lands, settle on a route that actually exists.
+  useEffect(() => {
+    if (!routes.length) return;
+    if (findRoute(routes, from, to)) return;
+    const preferred = findRoute(routes, PREFERRED_FROM, PREFERRED_TO) ?? routes[0];
+    setFrom(preferred.from);
+    setTo(preferred.to);
+  }, [routes]);
+
+  const route: IgniteRoute | null = useMemo(() => findRoute(routes, from, to), [routes, from, to]);
+  const { loading, quote, error } = useIgniteQuote(route, amount, true);
+  /** The market's own base and quote, for any line that quotes a price in
+   *  the book's terms rather than the user's direction. */
+  const [baseSym, quoteSym] = (route?.tickerId ?? '_').split('_');
+
+  /** The assets this `from` can actually be traded into. Offering a `to`
+   *  with no market would only produce an error the user cannot fix. */
+  const toOptions = useMemo(() => routeTargets(routes, from), [routes, from]);
+
+  useEffect(() => {
+    if (toOptions.length && !toOptions.some(s => s.toUpperCase() === to.toUpperCase())) setTo(toOptions[0]);
+  }, [toOptions]);
+
+  if (pairsLoading) {
+    return (
+      <div className="modal-body" style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 15 }}>
+        Loading Ignite markets…
+      </div>
+    );
+  }
+  if (pairsError || !routes.length) {
+    return (
+      <div className="modal-body" style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: 15, lineHeight: 1.5 }}>
+        <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>Prices unavailable</div>
+        {pairsError ?? 'Ignite listed no markets.'}
+      </div>
+    );
+  }
+
+  return (
+    <div className="modal-body">
+      <label className="field-label">FROM</label>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <TokenAvatar sym={from} color="var(--blue, #3b7af7)"/>
+        <select
+          className="field"
+          style={{ width: 92 }}
+          aria-label="Swap from"
+          value={from}
+          onChange={e => setFrom(e.target.value)}
+        >
+          {symbols.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <input
+          className="field"
+          type="number"
+          min="0"
+          inputMode="decimal"
+          placeholder="0.00"
+          aria-label={`Amount of ${from}`}
+          value={amount}
+          onChange={e => setAmount(e.target.value)}
+          style={{ flex: 1 }}
+        />
+      </div>
+
+      <div style={{ textAlign: 'center', margin: '8px 0' }}>
+        <button
+          type="button"
+          aria-label="Swap direction"
+          onClick={() => { setFrom(to); setTo(from); }}
+          style={{
+            background: 'none', border: 'none', cursor: 'pointer', padding: 2,
+            color: 'var(--text-secondary)', fontSize: 16, lineHeight: 1,
+          }}
+        >↓</button>
+      </div>
+
+      <label className="field-label">TO</label>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <TokenAvatar sym={to} color="var(--blue, #3b7af7)"/>
+        <select
+          className="field"
+          style={{ width: 92 }}
+          aria-label="Swap to"
+          value={to}
+          onChange={e => setTo(e.target.value)}
+        >
+          {toOptions.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <div
+          className="field"
+          title={quote?.receive}
+          style={{ flex: 1, display: 'flex', alignItems: 'center', fontWeight: 700, overflow: 'hidden' }}
+        >
+          {loading ? '…' : quote ? forDisplay(quote.receive) : '—'}
+        </div>
+      </div>
+
+      {error && (
+        <div style={{ marginTop: 10, fontSize: 14, color: 'var(--red)', lineHeight: 1.45 }}>{error}</div>
+      )}
+
+      {quote && (
+        <div style={{ marginTop: 10 }}>
+          {/* unitRate, not price: `price` is the market's quote-per-base,
+              which reads backwards on a buy. */}
+          <Row label="Rate">1 {from} ≈ {forDisplay(quote.unitRate)} {to}</Row>
+          {/* The worst level the trade would touch: the cap a capped order
+              has to allow, which is how Ignite says to bound a price. Named
+              in the market's own terms, so it cannot be read upside down. */}
+          <Row label="Worst price" muted>{forDisplay(quote.worstPrice)} {quoteSym} per {baseSym}</Row>
+          <Row label="Book levels used" muted>{quote.levels}</Row>
+          {!quote.complete && (
+            <div style={{ marginTop: 8, fontSize: 14, color: 'var(--yellow, #eab308)', lineHeight: 1.45 }}>
+              This book is thin: only {forDisplay(quote.spend)} {from} of your amount would fill at these prices.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Custody. Thanos is a self-custody wallet; Ignite is not a swap
+          contract but an exchange that holds funds while they trade. The
+          user is told before, not after. */}
+      <div style={{
+        marginTop: 14, padding: '10px 12px', borderRadius: 10,
+        background: 'var(--bg-elevated)', border: '1px solid var(--border-default)',
+        fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.45,
+      }}>
+        <strong style={{ color: 'var(--text-primary)' }}>Prices are live from Ignite. Trading isn’t open in the wallet yet.</strong>
+        <div style={{ marginTop: 4 }}>
+          Ignite is an order book that holds funds while they trade: swapping there means depositing
+          into Ignite’s custody first, and withdrawing afterwards. That step is being built.
+        </div>
+      </div>
+    </div>
+  );
+}
