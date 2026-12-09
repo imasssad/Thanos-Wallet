@@ -38,6 +38,8 @@ import {
 import { WalletSeedContext, useWalletSeed, resolveRecipient, sendAsset } from './send';
 import { byLargestAmount, describeQuoteFailure, describePartialFailure } from '@thanos/sdk-core';
 import { refreshSwapProviders } from '../../lib/swap-providers';
+import { TokenAvatar } from './TokenAvatar';
+import { IgniteSwapPanel } from './IgniteSwapPanel';
 import { quantt, quanttSignIn, quanttBindWithdrawalAddress, forgetQuanttSession } from './quantt';
 import {
   loadCustomAssets, customChains, customTokens, allEvmChains, allTokensForChain,
@@ -245,6 +247,20 @@ const DAPP_ICONS: Record<string, string> = {
  *  DEX quotes on Lithosphere Mainnet; the modal says so instead of quoting. */
 const SWAP_LIVE = false;
 
+/** Whether this build may show Ignite's live prices, as our API decides.
+ *  An unreachable server leaves it off, never on. */
+function useIgniteEnabled(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void refreshSwapProviders()
+      .then(p => { if (!cancelled) setOn(p.ignite); })
+      .catch(() => { /* unreachable server keeps it off */ });
+    return () => { cancelled = true; };
+  }, []);
+  return on;
+}
+
 const SWAP_SYMBOLS = [
   'LITHO', 'wLITHO', 'LitBTC', 'LAX', 'JOT',
   'COLLE', 'IMAGE', 'AGII', 'BLDR', 'FGPT', 'MUSA',
@@ -280,50 +296,6 @@ function deriveAccountAddrs(seed: string[], indices: number[]): Record<number, s
   return out;
 }
 
-/* ──────────────────────── Token icon ──────────────────────── */
-
-/* Bundled client icon pack lives in public/images/tokens/ (served at
-   the extension root). Mainstream coins fall through to a CoinGecko
-   CDN logo. Mirrors the web TokenIcon + mobile token-icons resolver. */
-const BUNDLED_ICONS: Record<string, string> = {
-  // 2026-06 client icon pack — pre-sized for parity with BTC/ETH marks.
-  litho:  '/images/tokens/litho.png',
-  jot:    '/images/tokens/jot.png',
-  lax:    '/images/tokens/lax.png',
-  colle:  '/images/tokens/colle.png',
-  image:  '/images/tokens/image.png',
-  agii:   '/images/tokens/agii.png',
-  fgpt:   '/images/tokens/fgpt.png',
-  musa:   '/images/tokens/musa.png',
-  atua:   '/images/tokens/atua.png',
-  ignite: '/images/tokens/ignite.png',
-  quantt: '/images/tokens/quantt.png',
-  atom:   '/images/tokens/atom.png',
-  eth:    '/images/tokens/eth.png',
-  trx:    '/images/tokens/trx.png',
-  hype:   '/images/tokens/hype.png',
-  sol:    '/images/tokens/sol.png',  // official solana.com/branding logomark
-  // Bundled locally — these were fetched from assets.coingecko.com at runtime,
-  // a remote image request on every popup open that MV3 review flags (and that
-  // the privacy policy didn't disclose). Now zero external image loads: the
-  // CoinGecko logomarks are downsized into the token pack at /images/tokens/.
-  btc:    '/images/tokens/btc.png',
-  litbtc: '/images/tokens/btc.png',
-  usdc:   '/images/tokens/usdc.png',
-  usdt:   '/images/tokens/usdt.png',
-  bnb:    '/images/tokens/bnb.png',
-  xrp:    '/images/tokens/xrp.png',
-  pol:    '/images/tokens/pol.png',    // Polygon (POL, ex-MATIC)
-  matic:  '/images/tokens/pol.png',    // legacy ticker alias
-  avax:   '/images/tokens/avax.png',   // Avalanche C-Chain
-};
-function iconFor(sym: string): string | null {
-  const k = (sym || '').toLowerCase();
-  return BUNDLED_ICONS[k] ?? null;
-}
-
-/** Coin avatar — icon composited over the brand-colour circle, with the
- *  ticker initial as the fallback when no icon resolves or it errors. */
 /** Shimmer placeholder rows shaped like a real asset/activity row. Rendered
  *  only on a true cold load (loading && no cached data) so the popup never
  *  paints a bare "Loading…" line. */
@@ -344,28 +316,6 @@ function SkeletonRows({ count = 4 }: { count?: number }) {
         </div>
       ))}
     </>
-  );
-}
-
-function TokenAvatar({ sym, color }: { sym: string; color: string }) {
-  const [failed, setFailed] = useState(false);
-  const src = failed ? null : iconFor(sym);
-  return (
-    <div className="row-avatar" style={{ background: color, position: 'relative', overflow: 'hidden' }}>
-      {/* Letter fallback — only when there's no image. An icon with
-          transparent padding (e.g. Solana's official mark) doesn't fully
-          cover the circle, so rendering the letter unconditionally let it
-          show through around the logo. */}
-      {!src && <span>{sym.slice(0, 1)}</span>}
-      {src && (
-        <img
-          src={src}
-          alt={sym}
-          onError={() => setFailed(true)}
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
-        />
-      )}
-    </div>
   );
 }
 
@@ -4944,6 +4894,7 @@ function ExtCrossChainSwap({ bridge }: { bridge: boolean }) {
 function SwapModal({ onClose, initialFrom }: { onClose: () => void; initialFrom?: string }) {
   const [mode, setMode] = useState<'swap' | 'cross' | 'bridge'>('swap');
   const seed = useWalletSeed();
+  const igniteEnabled = useIgniteEnabled();
   const [from, setFrom] = useState(initialFrom ?? 'LITHO');
   const [to,   setTo]   = useState(initialFrom === 'LitBTC' ? 'LITHO' : 'LitBTC');
   const [amt,  setAmt]  = useState('100');
@@ -5097,7 +5048,7 @@ function SwapModal({ onClose, initialFrom }: { onClose: () => void; initialFrom?
           }}>{m === 'swap' ? 'Swap' : m === 'cross' ? 'Cross-chain · Soon' : 'Bridge'}</button>
         ))}
       </div>
-      {(MULTX_CONFIG.enabled && mode === 'bridge') ? <MultXBridgePanel seed={seed}/> : mode === 'cross' ? <ExtCrossChainSwap bridge={false}/> : !SWAP_LIVE ? (
+      {(MULTX_CONFIG.enabled && mode === 'bridge') ? <MultXBridgePanel seed={seed}/> : mode === 'cross' ? <ExtCrossChainSwap bridge={false}/> : igniteEnabled ? <IgniteSwapPanel/> : !SWAP_LIVE ? (
       <div className="modal-body" style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: 16, lineHeight: 1.5 }}>
         <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>Swap is coming soon</div>
         Swaps will open on Lithosphere. Until then, send and receive work as usual.
