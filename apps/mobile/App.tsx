@@ -177,6 +177,9 @@ import { sendAsset, executeWcRequest, WcSignerError, rpcProxy } from './lib/wc-s
 import { injectedProviderJs, STORE_BADGE_SCRUBBER_JS, resolveJs, rejectJs, APPROVAL_METHODS } from './lib/dapp-provider';
 import { reviewSigningRequest, checkRecipient } from './lib/sign-review';
 import { SignReviewPanel } from './components/SignReviewPanel';
+import {
+  findRoute, forDisplay, routeTargets, useIgnitePairs, useIgniteQuote,
+} from './lib/ignite-prices';
 import { MultiSigScreen } from './components/MultiSig';
 import { loadDappConnections, getGrant, grantConnection } from './lib/dapp-connections';
 import {
@@ -6459,6 +6462,187 @@ function BridgeScreen({ goBack }: { goBack: () => void }) {
   );
 }
 
+/* ──────────────────────── Ignite swap (live prices) ──────────────────────── */
+
+/** Whether this build may show Ignite's live prices, as our API decides.
+ *  An unreachable server leaves it off, never on. */
+function useIgniteEnabled(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void import('./lib/swap-providers')
+      .then(m => m.refreshSwapProviders())
+      .then(p => { if (!cancelled) setOn(p.ignite); })
+      .catch(() => { /* unreachable server keeps it off */ });
+    return () => { cancelled = true; };
+  }, []);
+  return on;
+}
+
+/**
+ * The Swap screen's live half: real Ignite prices, walked out of the order
+ * book, for a pair the user picks.
+ *
+ * What this screen deliberately does NOT do yet is place the order. Ignite is
+ * a custodial venue — funds have to be deposited into an Ignite vault before
+ * anything can trade — and sign-in, deposits and withdrawals are the next
+ * step. Showing a live price while saying plainly that trading is not open
+ * yet is honest; a Swap button that cannot swap would not be.
+ *
+ * Mirrors the web, desktop and extension panels; the arithmetic, the route
+ * list and the error wording are sdk-core's, shared by all four. Lives in
+ * App.tsx rather than components/ because the theme, Avatar and styles it
+ * draws with are all declared here.
+ */
+function IgniteSwapPanel() {
+  const C = useColors();
+  const styles = useStyles();
+  const { loading: pairsLoading, routes, symbols, error: pairsError } = useIgnitePairs(true);
+  /** Opening pair: buying LAX with USDC is the side of LAX_USDC that has
+   *  depth. Falls back to the first route Ignite lists. */
+  const [from, setFrom] = useState('USDC');
+  const [to, setTo] = useState('LAX');
+  const [amount, setAmount] = useState('');
+
+  // Once the pair list lands, settle on a route that actually exists.
+  useEffect(() => {
+    if (!routes.length) return;
+    if (findRoute(routes, from, to)) return;
+    const preferred = findRoute(routes, 'USDC', 'LAX') ?? routes[0];
+    setFrom(preferred.from);
+    setTo(preferred.to);
+  }, [routes]);
+
+  const route = useMemo(() => findRoute(routes, from, to), [routes, from, to]);
+  const { loading, quote, error } = useIgniteQuote(route, amount, true);
+  /** The market's own base and quote, for any line that quotes a price in
+   *  the book's terms rather than the user's direction. */
+  const [baseSym, quoteSym] = (route?.tickerId ?? '_').split('_');
+
+  /** The assets this `from` can actually be traded into. Offering a `to`
+   *  with no market would only produce an error the user cannot fix. */
+  const toOptions = useMemo(() => routeTargets(routes, from), [routes, from]);
+
+  useEffect(() => {
+    if (toOptions.length && !toOptions.some(s => s.toUpperCase() === to.toUpperCase())) setTo(toOptions[0]);
+  }, [toOptions]);
+
+  /* The same asset chooser the cross-chain panel uses. */
+  const pick = (options: readonly string[], setter: (s: string) => void) => Alert.alert('Select asset', undefined, [
+    ...options.map(s => ({ text: s, onPress: () => setter(s) })),
+    { text: 'Cancel', style: 'cancel' as const },
+  ]);
+
+  const Row = ({ label, value, muted }: { label: string; value: string; muted?: boolean }) => (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10, marginTop: 5 }}>
+      <Text style={{ color: C.textMuted, fontSize: 12 }}>{label}</Text>
+      <Text style={{ color: muted ? C.textSecondary : C.textPrimary, fontSize: 12, fontWeight: '700', flexShrink: 1, textAlign: 'right' }}>
+        {value}
+      </Text>
+    </View>
+  );
+
+  const Chip = ({ sym, options, onPick }: { sym: string; options: readonly string[]; onPick: (s: string) => void }) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Asset: ${sym}`}
+      onPress={() => pick(options, onPick)}
+      style={[styles.input, { flex: 0.45, paddingVertical: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }]}
+    >
+      <Avatar symbol={sym} color={ASSET_COLORS[sym.toUpperCase()] ?? C.blue} size={20}/>
+      <Text style={{ color: C.textPrimary, fontWeight: '700' }}>{sym}</Text>
+    </Pressable>
+  );
+
+  if (pairsLoading) {
+    return (
+      <View style={{ paddingHorizontal: 16, paddingVertical: 24, alignItems: 'center' }}>
+        <Text style={{ color: C.textMuted, fontSize: 13 }}>Loading Ignite markets…</Text>
+      </View>
+    );
+  }
+  if (pairsError || !routes.length) {
+    return (
+      <View style={{ paddingHorizontal: 16, paddingVertical: 24, alignItems: 'center', gap: 6 }}>
+        <Text style={{ color: C.textPrimary, fontSize: 15, fontWeight: '700' }}>Prices unavailable</Text>
+        <Text style={{ color: C.textSecondary, fontSize: 13, lineHeight: 19, textAlign: 'center' }}>
+          {pairsError ?? 'Ignite listed no markets.'}
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={{ paddingHorizontal: 16, gap: 12 }}>
+      <Text style={styles.fieldLabel}>FROM</Text>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Chip sym={from} options={symbols} onPick={setFrom}/>
+        <TextInput
+          style={[styles.input, { flex: 1, color: C.textPrimary }]}
+          value={amount}
+          onChangeText={setAmount}
+          keyboardType="decimal-pad"
+          placeholder="0.00"
+          placeholderTextColor={C.textMuted}
+          accessibilityLabel={`Amount of ${from}`}
+        />
+      </View>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Swap direction"
+        onPress={() => { const t = from; setFrom(to); setTo(t); }}
+        style={{ alignSelf: 'center', padding: 8 }}
+      >
+        <Repeat size={20} color={C.textMuted}/>
+      </Pressable>
+
+      <Text style={styles.fieldLabel}>TO</Text>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Chip sym={to} options={toOptions} onPick={setTo}/>
+        <View style={[styles.input, { flex: 1, justifyContent: 'center' }]}>
+          <Text numberOfLines={1} style={{ color: C.textPrimary, fontWeight: '700' }}>
+            {loading ? '…' : quote ? forDisplay(quote.receive) : '—'}
+          </Text>
+        </View>
+      </View>
+
+      {error && <Text style={{ color: C.red, fontSize: 12, lineHeight: 17 }}>{error}</Text>}
+
+      {quote && (
+        <View style={{ paddingHorizontal: 4 }}>
+          {/* unitRate, not price: `price` is the market's quote-per-base,
+              which reads backwards on a buy. */}
+          <Row label="Rate" value={`1 ${from} ≈ ${forDisplay(quote.unitRate)} ${to}`}/>
+          {/* The worst level the trade would touch: the cap a capped order
+              has to allow, which is how Ignite says to bound a price. Named
+              in the market's own terms, so it cannot be read upside down. */}
+          <Row label="Worst price" value={`${forDisplay(quote.worstPrice)} ${quoteSym} per ${baseSym}`} muted/>
+          <Row label="Book levels used" value={String(quote.levels)} muted/>
+          {!quote.complete && (
+            <Text style={{ color: C.yellow, fontSize: 12, lineHeight: 17, marginTop: 6 }}>
+              This book is thin: only {forDisplay(quote.spend)} {from} of your amount would fill at these prices.
+            </Text>
+          )}
+        </View>
+      )}
+
+      {/* Custody. Thanos is a self-custody wallet; Ignite is not a swap
+          contract but an exchange that holds funds while they trade. The
+          user is told before, not after. */}
+      <View style={{ backgroundColor: C.bgElevated, borderWidth: 1, borderColor: C.borderDefault, borderRadius: 12, padding: 12, gap: 4 }}>
+        <Text style={{ color: C.textPrimary, fontSize: 12, fontWeight: '700', lineHeight: 17 }}>
+          Prices are live from Ignite. Trading isn’t open in the wallet yet.
+        </Text>
+        <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
+          Ignite is an order book that holds funds while they trade: swapping there means depositing
+          into Ignite’s custody first, and withdrawing afterwards. That step is being built.
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 /** Same-chain swaps quoted (MultX / Ignite) and ran on the Makalu testnet's
  *  token set, which the wallet no longer includes (2026-09-29). Off until the
  *  DEX quotes on Lithosphere Mainnet; the screen says so instead of quoting.
@@ -6472,6 +6656,7 @@ const SWAP_MODE_TABS = [['swap', 'Swap'], ['cross', 'Cross-chain']] as const;
 function SwapScreen({ goBack, initialFrom }: { goBack: () => void; initialFrom?: string }) {
   const C = useColors();
   const styles = useStyles();
+  const igniteEnabled = useIgniteEnabled();
   const [mode, setMode] = useState<'swap' | 'cross'>('swap');
   const [from, setFrom] = useState(initialFrom ?? 'LITHO');
   const [to,   setTo]   = useState(initialFrom === 'LitBTC' ? 'LITHO' : 'LitBTC');
@@ -6636,7 +6821,7 @@ function SwapScreen({ goBack, initialFrom }: { goBack: () => void; initialFrom?:
         </View>
       )}
 
-      {mode === 'cross' ? <MobileCrossChainSwap bridge={false}/> : !SWAP_LIVE ? (
+      {mode === 'cross' ? <MobileCrossChainSwap bridge={false}/> : igniteEnabled ? <IgniteSwapPanel/> : !SWAP_LIVE ? (
       <View style={{ paddingHorizontal: 16, paddingVertical: 24, alignItems: 'center', gap: 6 }}>
         <Text style={{ color: C.textPrimary, fontSize: 15, fontWeight: '700' }}>Swap is coming soon</Text>
         <Text style={{ color: C.textSecondary, fontSize: 13, lineHeight: 19, textAlign: 'center' }}>
