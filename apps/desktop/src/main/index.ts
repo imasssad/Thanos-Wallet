@@ -135,6 +135,27 @@ const createWindow = () => {
     headers['Access-Control-Allow-Headers'] = ['Content-Type, Accept, Origin'];
     callback({ responseHeaders: headers });
   });
+  /* CORS shim for Ignite's public market data (the Swap screen's live
+     prices): api.ignite.trade answers any origin's request but sends no
+     Access-Control-Allow-Origin, so this file:// renderer's reads were
+     blocked. The web app proxies the same routes through thanos.fi
+     (apps/web/next.config.js) because a browser gives it no other option.
+     Scoped to /v1/market-data/ on purpose. Those routes are public and
+     anonymous; the trading API is neither, and it decides what a caller may
+     do from the caller's IP. Reaching it from here is correct — the request
+     leaves the user's own machine — but it needs a signed-in session and a
+     deliberate review of that jurisdiction check, not a wildcard added
+     ahead of time. */
+  sess.webRequest.onHeadersReceived({ urls: ['https://api.ignite.trade/v1/market-data/*'] }, (details, callback) => {
+    const headers: Record<string, string | string[]> = { ...(details.responseHeaders ?? {}) };
+    for (const k of Object.keys(headers)) {
+      if (k.toLowerCase().startsWith('access-control-')) delete headers[k];
+    }
+    headers['Access-Control-Allow-Origin']  = ['*'];
+    headers['Access-Control-Allow-Methods'] = ['GET, OPTIONS'];
+    headers['Access-Control-Allow-Headers'] = ['Content-Type, Accept, Origin'];
+    callback({ responseHeaders: headers });
+  });
   sess.setPermissionRequestHandler((_wc, permission, callback) => {
     const p = String(permission);
     callback(p === 'hid' || p === 'usb');
