@@ -93,3 +93,4 @@ export * from './swaps/provider-flags';
 export * from './swaps/messages';
 export * from './swaps/ignite-market-data';
 export * from './swaps/ignite-routes';
+export * from './swaps/ignite-trading';

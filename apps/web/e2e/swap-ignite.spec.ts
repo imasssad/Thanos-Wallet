@@ -37,6 +37,24 @@ const JOT_LAX = {
   asks: [['0.1', '10']] as Array<[string, string]>,
 };
 
+/** Ignite's own markets, as the trading API lists them. */
+const MARKETS = [{
+  symbol: 'LAX_USDC', type: 'spot', status: 'active', tradingEnabled: true,
+  feeBps: 10, takerFeeBps: 10, makerFeeBps: 0,
+  tickSize: 0.0001, sizeStep: 0.01, minOrderSize: 1, maxOrderSize: 100000,
+  chainId: 9005, laxTokenAddress: '0x29147bEbb1C49C3a54aA464137611FE708886df3',
+}];
+
+const PORTFOLIO = {
+  address: '0x0000000000000000000000000000000000000000',
+  equity: 250, freeCollateral: 250,
+  balances: [
+    { asset: 'USDC', amount: 250, total: 250, reserved: 0, available: 250,
+      amountExact: '250', availableExact: '250', chainId: 9005, tokenAddress: null, provenance: 'chain' },
+  ],
+  positions: [],
+};
+
 async function withIgnite(page: Page, opts: { enabled?: boolean } = {}): Promise<void> {
   await page.route('**/api/swap-providers', route =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ multx: true, ignite: opts.enabled ?? true }) }));
@@ -46,6 +64,39 @@ async function withIgnite(page: Page, opts: { enabled?: boolean } = {}): Promise
     const ticker = new URL(route.request().url()).searchParams.get('ticker_id');
     const book = ticker === 'JOT_LAX' ? JOT_LAX : LAX_USDC;
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(book) });
+  });
+  // The trading API is a DIFFERENT host from the price proxy, and today a
+  // browser cannot reach it: api.ignite.trade sends no
+  // access-control-allow-origin for ours, which the browser surfaces as a
+  // failed request. That is the default here, so every price test runs
+  // against what users actually get.
+  await page.route('https://api.ignite.trade/**', route => route.abort('failed'));
+}
+
+/** As above, but with Ignite answering the browser — the state these screens
+ *  reach the moment Ignite allows this origin. */
+async function withIgniteTrading(page: Page, opts: { orders?: unknown[]; placeStatus?: number; placeBody?: unknown } = {}): Promise<void> {
+  await withIgnite(page);
+  await page.unroute('https://api.ignite.trade/**');
+  await page.route('https://api.ignite.trade/v1/markets', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MARKETS) }));
+  await page.route('https://api.ignite.trade/api/auth/nonce', route =>
+    route.fulfill({ status: 200, contentType: 'text/plain', body: 'nonce-for-test' }));
+  await page.route('https://api.ignite.trade/api/auth/verify', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessionToken: 'test-session' }) }));
+  await page.route('https://api.ignite.trade/v1/portfolio/**', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(PORTFOLIO) }));
+  await page.route('https://api.ignite.trade/v1/orders**', route => {
+    if (route.request().method() === 'POST') {
+      return route.fulfill({
+        status: opts.placeStatus ?? 200,
+        contentType: 'application/json',
+        body: JSON.stringify(opts.placeBody ?? {
+          accepted: true, orderId: 'order-1', status: 'filled', filledSize: 99.56, fills: [],
+        }),
+      });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ orders: opts.orders ?? [] }) });
   });
 }
 
@@ -100,8 +151,9 @@ test.describe('Swap — live Ignite prices', () => {
     await withIgnite(page);
     await openSwap(page);
     // A wallet that sends funds to a custodial venue has to say so before,
-    // not after.
-    await expect(page.getByText(/Trading isn’t open in the wallet yet/)).toBeVisible({ timeout: 15_000 });
+    // not after. Which sentence it uses depends on whether the browser can
+    // reach the trading API at all; withIgnite() leaves it as users have it.
+    await expect(page.getByText(/Trading isn’t open in this browser yet/)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/depositing\s+into Ignite’s custody/)).toBeVisible();
   });
 
@@ -110,5 +162,80 @@ test.describe('Swap — live Ignite prices', () => {
     await openSwap(page);
     await expect(page.getByText('Swap is coming soon')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByLabel(/Amount of/)).toHaveCount(0);
+  });
+});
+
+test.describe('Swap — trading on Ignite', () => {
+  test('says plainly that a browser cannot trade yet, and still shows prices', async ({ page }) => {
+    await withIgnite(page);
+    await openSwap(page);
+    await expect(page.getByText('Trading isn’t open in this browser yet.')).toBeVisible();
+    await expect(page.getByText(/only possible in the desktop app and the extension/)).toBeVisible();
+    // The price half keeps working regardless.
+    await page.getByLabel(/^Amount of /).fill('100');
+    await expect(page.getByText('Book levels used')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in to Ignite' })).toHaveCount(0);
+  });
+
+  test('signs in, shows the venue’s balance, and places a market order', async ({ page }) => {
+    const signed: string[] = [];
+    await withIgniteTrading(page);
+    page.on('request', r => {
+      if (r.url().endsWith('/api/auth/verify')) signed.push(String(r.postData()));
+    });
+    await openSwap(page);
+
+    await page.getByRole('button', { name: 'Sign in to Ignite' }).click();
+    await expect(page.getByText('Your Ignite account')).toBeVisible();
+    await expect(page.getByText('250')).toBeVisible();
+
+    await page.getByLabel(/^Amount of /).fill('100');
+    await page.getByRole('button', { name: /Place buy order/ }).click();
+    // The confirm step exists because a market order spends a real balance.
+    await expect(page.getByText(/Spend 100 USDC on LAX/)).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm order' }).click();
+    await expect(page.getByText(/Order filled/)).toBeVisible();
+
+    // What was signed is an EIP-4361 message carrying Ignite's own nonce.
+    expect(signed.length).toBe(1);
+    const body = JSON.parse(signed[0]) as { message: string; signature: string };
+    expect(body.message).toContain('Nonce: nonce-for-test');
+    expect(body.message).toContain('wants you to sign in with your Ethereum account:');
+    expect(body.signature).toMatch(/^0x[0-9a-f]+$/i);
+  });
+
+  test('explains a LAX provenance refusal instead of showing a raw 400', async ({ page }) => {
+    await withIgniteTrading(page, {
+      placeStatus: 400,
+      placeBody: { error: 'LAX origin not proven', code: 'LAX_PROVENANCE_REQUIRED' },
+    });
+    await openSwap(page);
+    await page.getByRole('button', { name: 'Sign in to Ignite' }).click();
+    await expect(page.getByText('Your Ignite account')).toBeVisible();
+    await page.getByLabel(/^Amount of /).fill('100');
+    await page.getByRole('button', { name: /Place buy order/ }).click();
+    await page.getByRole('button', { name: 'Confirm order' }).click();
+    await expect(page.getByText(/only trade LAX it can trace/)).toBeVisible();
+  });
+
+  test('lists an open order and cancels it', async ({ page }) => {
+    await withIgniteTrading(page, {
+      orders: [{
+        id: 'o-9', market: 'LAX_USDC', side: 'sell', type: 'limit', status: 'resting',
+        price: 1.2, size: 10, filledSize: 0, remainingSize: 10, clientOrderId: null,
+        timeInForce: 'GTC', postOnly: false,
+        createdAt: '2026-12-09T10:00:00.000Z', updatedAt: '2026-12-09T10:00:00.000Z',
+      }],
+    });
+    const cancelled: string[] = [];
+    await page.route('https://api.ignite.trade/v1/orders/o-9', route => {
+      cancelled.push(route.request().method());
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    await openSwap(page);
+    await page.getByRole('button', { name: 'Sign in to Ignite' }).click();
+    await expect(page.getByText('Open orders')).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel' }).first().click();
+    await expect.poll(() => cancelled).toEqual(['DELETE']);
   });
 });
