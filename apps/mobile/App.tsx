@@ -185,6 +185,10 @@ import type { BookQuote } from './lib/swaps/ignite-market-data';
 import type { IgniteMarket } from './lib/swaps/ignite-trading';
 import { spendableLaxBalance, unspendableLaxBalances } from './lib/swaps/ignite-trading';
 import {
+  IGNITE_WITHDRAWALS_UNSUPPORTED, depositAmountProblems, depositableSymbols,
+  useDepositRoutes, useIgniteEscrow,
+} from './lib/ignite-escrow';
+import {
   balanceFor, igniteSignerAddress, openOrders,
   useIgniteAccount, useIgnitePlacement, useIgniteReach, useIgniteSession, useIgniteSignIn,
 } from './lib/ignite-trading';
@@ -6503,6 +6507,180 @@ function useIgniteEnabled(): boolean {
 }
 
 /**
+ * Putting funds into Ignite.
+ *
+ * Ignite takes deposits as plain on-chain transfers to an escrow address it
+ * owns — there is no deposit call to make — so this screen's whole job is to
+ * name the right address, chain, token and minimum, and to refuse where the
+ * published rail does not describe a transfer anyone could actually make.
+ *
+ * It deliberately sends nothing. The amount leaves the wallet's custody for
+ * good, the address comes from a remote config, and the one case known to be
+ * ambiguous (LAX on Lithosphere) is exactly the one a wallet should not
+ * improvise around.
+ */
+function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }) {
+  const C = useColors();
+  const styles = useStyles();
+  const { loading, config, error } = useIgniteEscrow(true);
+  const symbols = useMemo(() => depositableSymbols(config), [config]);
+  const [symbol, setSymbol] = useState((initialSymbol ?? 'USDC').toUpperCase());
+  const { rails, answerFor } = useDepositRoutes(config, symbol);
+  const [chainId, setChainId] = useState<number | null>(null);
+  const [amount, setAmount] = useState('');
+
+  useEffect(() => {
+    if (symbols.length && !symbols.includes(symbol)) setSymbol(symbols[0]);
+  }, [symbols]);
+
+  // Prefer a chain that can actually take it, not simply the first listed.
+  useEffect(() => {
+    if (!rails.length) { setChainId(null); return; }
+    if (chainId !== null && rails.some(r => r.chainId === chainId)) return;
+    const usable = rails.find(r => answerFor(r.chainId).ok) ?? rails[0];
+    setChainId(usable.chainId);
+  }, [rails, answerFor]);
+
+  const pickAsset = () => Alert.alert('Select asset', undefined, [
+    ...symbols.map(sym => ({ text: sym, onPress: () => setSymbol(sym) })),
+    { text: 'Cancel', style: 'cancel' as const },
+  ]);
+
+  const pickChain = () => Alert.alert('Select network', undefined, [
+    ...rails.map(r => ({
+      text: `${r.chain}${answerFor(r.chainId).ok ? '' : ' — unavailable'}`,
+      onPress: () => setChainId(r.chainId),
+    })),
+    { text: 'Cancel', style: 'cancel' as const },
+  ]);
+
+  const DepositRow = ({ label, value, mono }: { label: string; value: string; mono?: boolean }) => (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10, marginTop: 6 }}>
+      <Text style={{ color: C.textMuted, fontSize: 12 }}>{label}</Text>
+      <Text
+        selectable
+        style={{
+          color: C.textPrimary, fontSize: 12, fontWeight: '700', flexShrink: 1, textAlign: 'right',
+          fontFamily: mono ? (Platform.OS === 'ios' ? 'Menlo' : 'monospace') : undefined,
+        }}
+      >{value}</Text>
+    </View>
+  );
+
+  if (loading) {
+    return (
+      <View style={{ paddingVertical: 16, alignItems: 'center' }}>
+        <Text style={{ color: C.textMuted, fontSize: 12 }}>Loading Ignite’s deposit routes…</Text>
+      </View>
+    );
+  }
+  if (error || !config) {
+    return (
+      <View style={{ paddingVertical: 16, gap: 4 }}>
+        <Text style={{ color: C.textPrimary, fontSize: 13, fontWeight: '700' }}>Deposit routes unavailable</Text>
+        <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
+          {error ?? 'Ignite published no deposit rails.'}
+        </Text>
+      </View>
+    );
+  }
+
+  const answer = chainId === null ? null : answerFor(chainId);
+  const target = answer?.ok ? answer.target : null;
+  const problems = target && amount.trim() ? depositAmountProblems(amount.trim(), target) : [];
+  const chainLabel = rails.find(r => r.chainId === chainId)?.chain ?? '—';
+
+  return (
+    <View style={{ marginTop: 12, gap: 8 }}>
+      <Text style={styles.fieldLabel}>DEPOSIT</Text>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Asset to deposit: ${symbol}`}
+          onPress={pickAsset}
+          style={[styles.input, { flex: 0.45, justifyContent: 'center' }]}
+        >
+          <Text style={{ color: C.textPrimary, fontWeight: '700' }}>{symbol}</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Chain to deposit on: ${chainLabel}`}
+          onPress={pickChain}
+          style={[styles.input, { flex: 1, justifyContent: 'center' }]}
+        >
+          <Text style={{ color: C.textPrimary, fontWeight: '700' }}>{chainLabel}</Text>
+        </Pressable>
+      </View>
+
+      {rails.length === 0 && (
+        <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
+          Ignite is not taking {symbol} deposits on any chain right now.
+        </Text>
+      )}
+
+      {answer && !answer.ok && (
+        <View style={{
+          backgroundColor: 'rgba(234,179,8,0.08)', borderWidth: 1, borderColor: 'rgba(234,179,8,0.3)',
+          borderRadius: 12, padding: 12, gap: 4,
+        }}>
+          <Text style={{ color: C.yellow, fontSize: 12, fontWeight: '700' }}>The wallet can’t set this deposit up.</Text>
+          <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>{answer.refusal.reason}</Text>
+          {answer.refusal.code === 'NO_TOKEN_ADDRESS' && (
+            <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
+              Don’t send it by hand either: a transfer the venue cannot match to a deposit is not
+              refunded by anything the wallet controls.
+            </Text>
+          )}
+        </View>
+      )}
+
+      {target && (
+        <>
+          <DepositRow label="Send to" value={target.escrowAddress} mono/>
+          <DepositRow label="Network" value={`${target.chain} (chain ${target.chainId})`}/>
+          <DepositRow label="Asset" value={target.native ? `${target.symbol} — the chain’s own coin` : `${target.symbol} token`}/>
+          {!target.native && target.tokenAddress && <DepositRow label="Token contract" value={target.tokenAddress} mono/>}
+          {target.minimumHuman && <DepositRow label="Minimum" value={`${target.minimumHuman} ${target.symbol}`}/>}
+          <DepositRow label="Credited after" value={`${target.confirmations} confirmations`}/>
+
+          <Text style={[styles.fieldLabel, { marginTop: 8 }]}>CHECK AN AMOUNT</Text>
+          <TextInput
+            style={[styles.input, { color: C.textPrimary }]}
+            value={amount}
+            onChangeText={setAmount}
+            keyboardType="decimal-pad"
+            placeholder="0.00"
+            placeholderTextColor={C.textMuted}
+            accessibilityLabel={`Amount of ${target.symbol} to deposit`}
+          />
+          {problems.map(pb => (
+            <Text key={pb} style={{ color: C.yellow, fontSize: 12, lineHeight: 17 }}>{pb}</Text>
+          ))}
+          {!!amount.trim() && problems.length === 0 && (
+            <Text style={{ color: C.green, fontSize: 12 }}>That meets Ignite’s minimum for this route.</Text>
+          )}
+
+          <View style={{
+            marginTop: 4, backgroundColor: C.bgElevated, borderWidth: 1, borderColor: C.borderDefault,
+            borderRadius: 12, padding: 12, gap: 4,
+          }}>
+            <Text style={{ color: C.textPrimary, fontSize: 12, fontWeight: '700', lineHeight: 17 }}>
+              Send it yourself, from the Send screen.
+            </Text>
+            <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
+              The wallet does not send deposits for you: this address belongs to Ignite, and once funds
+              arrive they are in Ignite’s custody, not yours. Send {target.symbol} on {target.chain} and
+              nothing else — another asset, or the right asset on another chain, is lost.
+            </Text>
+            <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>{IGNITE_WITHDRAWALS_UNSUPPORTED}</Text>
+          </View>
+        </>
+      )}
+    </View>
+  );
+}
+
+/**
  * The trading half of the Swap screen: sign in to Ignite, see what the venue
  * holds for this wallet, place an order against the price shown above, and
  * cancel what is still open.
@@ -6711,6 +6889,7 @@ function IgniteSwapPanel() {
   const [from, setFrom] = useState('USDC');
   const [to, setTo] = useState('LAX');
   const [amount, setAmount] = useState('');
+  const [showDeposit, setShowDeposit] = useState(false);
 
   // Once the pair list lands, settle on a route that actually exists.
   useEffect(() => {
@@ -6865,6 +7044,19 @@ function IgniteSwapPanel() {
           </Text>
         </View>
       )}
+
+      {/* Deposits need no sign-in and no trading API: Ignite takes them as
+          plain on-chain transfers to an escrow address it publishes. */}
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => setShowDeposit(v => !v)}
+        style={{ paddingVertical: 8 }}
+      >
+        <Text style={{ color: C.textSecondary, fontSize: 12, textDecorationLine: 'underline' }}>
+          {showDeposit ? 'Hide deposit details' : 'How to get funds into Ignite'}
+        </Text>
+      </Pressable>
+      {showDeposit && <IgniteDepositPanel initialSymbol={route?.from}/>}
     </View>
   );
 }

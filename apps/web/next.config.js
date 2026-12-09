@@ -97,6 +97,11 @@ const nextConfig = {
       // ours to route around. Market data is not geo-blocked at all
       // (Ignite, 2026-12-08), so proxying it changes nothing but CORS.
       { source: '/ignite/v1/market-data/:path*', destination: 'https://api.ignite.trade/v1/market-data/:path*' },
+      // The escrow config is public and anonymous for the same reason, and
+      // it is only a list of deposit addresses and minimums — nothing about
+      // it depends on who is asking, so proxying it changes nothing but
+      // CORS either. It is what the Deposit screen reads.
+      { source: '/ignite/v1/escrow/config', destination: 'https://api.ignite.trade/v1/escrow/config' },
       { source: '/rpc/litho',    destination: 'https://rpc-mainnet.litho.ai/' },
       { source: '/rpc/makalu',   destination: 'https://rpc.litho.ai/' },
       { source: '/rpc/makalu-2', destination: 'https://rpc-2.litho.ai/' },

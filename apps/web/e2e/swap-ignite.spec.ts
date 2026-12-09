@@ -55,9 +55,36 @@ const PORTFOLIO = {
   positions: [],
 };
 
+/** Ignite's live escrow rails, trimmed (checked 2026-12-09). The
+ *  Lithosphere rail really does list LAX with a null contract. */
+const ESCROW = {
+  rails: [
+    {
+      chain: 'lithosphere', standard: 'ERC20', depositsEnabled: true, withdrawalsEnabled: true,
+      minDepositHuman: '0.1', confirmations: 12, chainId: 9005,
+      escrowAddress: '0x645F6b116a33b3939541063ffc7a42D4E34F8Fdd',
+      assets: [
+        { symbol: 'LITHO', address: '0x0000000000000000000000000000000000000000', decimals: 18, native: true },
+        { symbol: 'LAX', address: null, decimals: 18, native: false },
+      ],
+    },
+    {
+      chain: 'ethereum', standard: 'ERC20', depositsEnabled: true, withdrawalsEnabled: true,
+      minDepositHuman: '5', confirmations: 12, chainId: 1,
+      escrowAddress: '0x01dDd01Ba9C32795a39cfDa71184958d47E0a08E',
+      assets: [
+        { symbol: 'USDC', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6, native: false },
+        { symbol: 'LAX', address: '0xbd79b7db6f70979df7f4124e161eb3586085d140', decimals: 18, native: false },
+      ],
+    },
+  ],
+};
+
 async function withIgnite(page: Page, opts: { enabled?: boolean } = {}): Promise<void> {
   await page.route('**/api/swap-providers', route =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ multx: true, ignite: opts.enabled ?? true }) }));
+  await page.route('**/ignite/v1/escrow/config', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ESCROW) }));
   await page.route('**/ignite/v1/market-data/pairs', route =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(PAIRS) }));
   await page.route('**/ignite/v1/market-data/orderbook**', route => {
@@ -277,5 +304,56 @@ test.describe('Swap — trading on Ignite', () => {
     await expect(page.getByText('Open orders')).toBeVisible();
     await page.getByRole('button', { name: 'Cancel' }).first().click();
     await expect.poll(() => cancelled).toEqual(['DELETE']);
+  });
+});
+
+test.describe('Swap — depositing into Ignite', () => {
+  test('names the escrow address, chain and minimum for a route that works', async ({ page }) => {
+    await withIgnite(page);
+    await openSwap(page);
+    await page.getByRole('button', { name: 'How to get funds into Ignite' }).click();
+
+    await page.getByLabel('Asset to deposit').selectOption('USDC');
+    await expect(page.getByText('0x01dDd01Ba9C32795a39cfDa71184958d47E0a08E')).toBeVisible();
+    await expect(page.getByText('ethereum (chain 1)')).toBeVisible();
+    await expect(page.getByText('5 USDC')).toBeVisible();
+    await expect(page.getByText('12 confirmations')).toBeVisible();
+    // The wallet does not send it, and says why.
+    await expect(page.getByText(/Send it yourself, from the Send screen/)).toBeVisible();
+    await expect(page.getByText(/publishes no endpoint for starting a withdrawal/)).toBeVisible();
+  });
+
+  test('checks an amount against the venue’s minimum before anything is sent', async ({ page }) => {
+    await withIgnite(page);
+    await openSwap(page);
+    await page.getByRole('button', { name: 'How to get funds into Ignite' }).click();
+    await page.getByLabel('Asset to deposit').selectOption('USDC');
+
+    await page.getByLabel(/Amount of USDC to deposit/).fill('1');
+    await expect(page.getByText(/smallest USDC deposit on ethereum is 5/)).toBeVisible();
+    await page.getByLabel(/Amount of USDC to deposit/).fill('5');
+    await expect(page.getByText(/meets Ignite’s minimum/)).toBeVisible();
+  });
+
+  /* The case this screen exists to get right: Ignite lists LAX on
+     Lithosphere as an ERC-20 with no contract, and the LAX there is not an
+     ERC-20 at all. A deposit screen that showed an address anyway would be
+     inviting someone to lose funds. */
+  test('refuses Lithosphere LAX instead of showing an address to send to', async ({ page }) => {
+    await withIgnite(page);
+    await openSwap(page);
+    await page.getByRole('button', { name: 'How to get funds into Ignite' }).click();
+    await page.getByLabel('Asset to deposit').selectOption('LAX');
+    await page.getByLabel('Chain to deposit on').selectOption('9005');
+
+    await expect(page.getByText(/The wallet can’t set this deposit up/)).toBeVisible();
+    await expect(page.getByText(/publishes no contract address for it/)).toBeVisible();
+    await expect(page.getByText(/not refunded by anything the wallet controls/)).toBeVisible();
+    await expect(page.getByText('0x645F6b116a33b3939541063ffc7a42D4E34F8Fdd')).toHaveCount(0);
+
+    // The same asset on a chain Ignite describes properly still works.
+    await page.getByLabel('Chain to deposit on').selectOption('1');
+    await expect(page.getByText('0x01dDd01Ba9C32795a39cfDa71184958d47E0a08E')).toBeVisible();
+    await expect(page.getByText('0xbd79b7db6f70979df7f4124e161eb3586085d140')).toBeVisible();
   });
 });
