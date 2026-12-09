@@ -58,7 +58,7 @@ export function IgniteSwapPanel() {
   const route: IgniteRoute | null = useMemo(() => findRoute(routes, from, to), [routes, from, to]);
   /** Whether Ignite will deal with this machine at all — it answers that
    *  from the user's own IP, and 451 is an answer worth showing. */
-  const { reach, markets } = useIgniteReach(true);
+  const { reach, markets, message: reachMessage } = useIgniteReach(true);
   const { loading, quote, error } = useIgniteQuote(route, amount, true);
   /** The market's own base and quote, for any line that quotes a price in
    *  the book's terms rather than the user's direction. */
@@ -182,16 +182,26 @@ export function IgniteSwapPanel() {
           fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.45,
         }}>
           <strong style={{ color: 'var(--text-primary)' }}>{
-            reach === 'restricted'
-              ? 'Prices are live from Ignite. Trading isn’t available in this location.'
-              : reach === 'probing'
-                ? 'Prices are live from Ignite.'
-                : 'Prices are live from Ignite. Its trading API is not answering right now.'
+            reach === 'restricted' ? 'Prices are live from Ignite. Trading isn’t available in your region.'
+              : reach === 'offline' ? 'Prices are live from Ignite. The wallet can’t reach its trading API from this device.'
+              : reach === 'cors' ? 'Prices are live from Ignite. The wallet couldn’t read its trading API’s reply.'
+              : reach === 'down' ? 'Prices are live from Ignite. Its trading API isn’t accepting orders right now.'
+              : 'Prices are live from Ignite.'
           }</strong>
           <div style={{ marginTop: 4 }}>
             {reach === 'restricted'
               ? 'Ignite decides where it may be used from your own connection, and it has declined this one. Prices stay visible.'
-              : 'Ignite is an order book that holds funds while they trade: trading there means depositing into Ignite’s custody first, and withdrawing afterwards.'}
+              : reach === 'down'
+                ? (reachMessage ?? 'Ignite answered, but not with something the wallet can trade against.')
+                : reach === 'offline'
+                  ? 'Nothing answered at api.ignite.trade. Check the connection and reopen this screen.'
+                  : reach === 'cors'
+                    ? 'Something answered but the reply could not be read. Please report this — it is a bug in the build, not something you can fix.'
+                    : 'Checking whether Ignite will accept trades from here…'}
+          </div>
+          <div style={{ marginTop: 4 }}>
+            Ignite is an order book that holds funds while they trade: trading there means depositing
+            into Ignite’s custody first, and withdrawing afterwards.
           </div>
         </div>
       )}

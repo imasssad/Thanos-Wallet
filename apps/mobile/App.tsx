@@ -236,6 +236,21 @@ const APP_VERSION = `thanos-v${Constants.expoConfig?.version ?? '2.0.16'}`;
    moves funds between the Lithosphere Makalu/Kamet TESTNETS. */
 const EXCHANGE_ENABLED = Platform.OS !== 'ios';
 
+/* IGNITE_TRADING_ENABLED gates the Ignite trading panel (sign-in, orders,
+   cancels) separately from the Swap surface above. Off in iOS builds: a
+   wallet that can place orders on an exchange is the Guideline 3.1.5
+   question App Review has not cleared for us, and that must not depend on a
+   server flag we can flip after review. EXCHANGE_ENABLED already hides the
+   whole Swap screen on iOS today; this is the second lock, so trading stays
+   off even if Swap is ever turned back on there.
+
+   Build-time, not runtime: EXPO_PUBLIC_* is substituted into the bundle when
+   the app is built, so a build made without it cannot be talked into trading
+   by anything the app downloads later. Set EXPO_PUBLIC_IGNITE_TRADING_IOS=1
+   only for a build that is meant to go through review with trading in it. */
+const IGNITE_TRADING_ENABLED = Platform.OS !== 'ios'
+  || process.env.EXPO_PUBLIC_IGNITE_TRADING_IOS === '1';
+
 /* ─────────────────────────── Theme ─────────────────────────── */
 
 // Canonical Thanos palette — same hex values as web/desktop/extension
@@ -6492,11 +6507,13 @@ function useIgniteEnabled(): boolean {
  * holds for this wallet, place an order against the price shown above, and
  * cancel what is still open.
  *
- * The phone can do all of it: it reaches Ignite directly from the user's own
- * connection, which is both what makes the jurisdiction check read the user
- * and why there is no CORS to arrange (the web app is the one that cannot).
- * It still probes first — Ignite may answer 451 for this location, and
- * saying so beats a spinner.
+ * The transport is not in the way here: the phone reaches Ignite directly
+ * from the user's own connection, which is both what makes the jurisdiction
+ * check read the user and why there is no CORS to arrange (the web app is
+ * the one that cannot). It still probes first — Ignite may answer 451 for
+ * this location, and saying so beats a spinner. None of this has been
+ * through a real sign-in at the live venue yet, and iOS builds keep the
+ * whole panel off (IGNITE_TRADING_ENABLED).
  */
 function IgniteTradePanel({ route, quote, amount, markets }: {
   route: IgniteRoute | null;
@@ -6556,8 +6573,10 @@ function IgniteTradePanel({ route, quote, amount, markets }: {
       <Card>
         <Text style={{ color: C.textPrimary, fontSize: 13, fontWeight: '700' }}>Trading on Ignite</Text>
         <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
-          Ignite holds the funds it trades. Signing in proves this wallet owns the account — it signs
-          a message, never a transaction, and moves nothing.
+          Signing in proves this wallet owns the Ignite account. You will be asked to sign a message
+          that begins <Text style={{ color: C.textPrimary, fontWeight: '700' }}>“ignite.trade wants you
+          to sign in”</Text> — that is Ignite’s own site name, which their server requires. It is a
+          message, not a transaction: nothing is sent and nothing moves.
         </Text>
         <View style={{ flexDirection: 'row', marginTop: 8 }}>
           <Button
@@ -6705,7 +6724,7 @@ function IgniteSwapPanel() {
   const route = useMemo(() => findRoute(routes, from, to), [routes, from, to]);
   /** Whether Ignite will deal with this phone at all — it answers that from
    *  the user's own IP, and 451 is an answer worth showing. */
-  const { reach, markets } = useIgniteReach(true);
+  const { reach, markets, message: reachMessage } = useIgniteReach(IGNITE_TRADING_ENABLED);
   const { loading, quote, error } = useIgniteQuote(route, amount, true);
   /** The market's own base and quote, for any line that quotes a price in
    *  the book's terms rather than the user's direction. */
@@ -6822,21 +6841,27 @@ function IgniteSwapPanel() {
       {/* Custody and trading. Ignite is not a swap contract but an exchange
           that holds funds while they trade, so the user is told before, not
           after. */}
-      {reach === 'ok' ? (
+      {reach === 'ok' && IGNITE_TRADING_ENABLED ? (
         <IgniteTradePanel route={route} quote={quote} amount={amount} markets={markets}/>
       ) : (
         <View style={{ backgroundColor: C.bgElevated, borderWidth: 1, borderColor: C.borderDefault, borderRadius: 12, padding: 12, gap: 4 }}>
           <Text style={{ color: C.textPrimary, fontSize: 12, fontWeight: '700', lineHeight: 17 }}>
-            {reach === 'restricted'
-              ? 'Prices are live from Ignite. Trading isn’t available in this location.'
-              : reach === 'probing'
-                ? 'Prices are live from Ignite.'
-                : 'Prices are live from Ignite. Its trading API is not answering right now.'}
+            {!IGNITE_TRADING_ENABLED ? 'Prices are live from Ignite. Trading is off in this build.'
+              : reach === 'restricted' ? 'Prices are live from Ignite. Trading isn’t available in your region.'
+                : reach === 'offline' ? 'Prices are live from Ignite. The wallet can’t reach its trading API from this device.'
+                  : reach === 'down' ? 'Prices are live from Ignite. Its trading API isn’t accepting orders right now.'
+                    : 'Prices are live from Ignite.'}
           </Text>
           <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
-            {reach === 'restricted'
-              ? 'Ignite decides where it may be used from your own connection, and it has declined this one. Prices stay visible.'
-              : 'Ignite is an order book that holds funds while they trade: trading there means depositing into Ignite’s custody first, and withdrawing afterwards.'}
+            {!IGNITE_TRADING_ENABLED
+              ? 'This build shows prices only. Ignite is an order book that holds funds while they trade.'
+              : reach === 'restricted'
+                ? 'Ignite decides where it may be used from your own connection, and it has declined this one. Prices stay visible.'
+                : reach === 'down'
+                  ? (reachMessage ?? 'Ignite answered, but not with something the wallet can trade against.')
+                  : reach === 'offline'
+                    ? 'Nothing answered at api.ignite.trade. Check the connection and reopen this screen.'
+                    : 'Ignite is an order book that holds funds while they trade: trading there means depositing into Ignite’s custody first, and withdrawing afterwards.'}
           </Text>
         </View>
       )}

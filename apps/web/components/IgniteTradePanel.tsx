@@ -61,8 +61,10 @@ export function IgniteTradePanel({ route, quote, amount, markets }: {
       <div style={CARD}>
         <strong style={{ color: 'var(--text-primary)' }}>Trading on Ignite</strong>
         <div style={{ marginTop: 4 }}>
-          Ignite holds the funds it trades. Signing in proves this wallet owns the account — it
-          signs a message, never a transaction, and moves nothing.
+          Signing in proves this wallet owns the Ignite account. You will be asked to sign a
+          message that begins <strong style={{ color: 'var(--text-primary)' }}>“ignite.trade wants
+          you to sign in”</strong> — that is Ignite’s own site name, which their server requires.
+          It is a message, not a transaction: nothing is sent and nothing moves.
         </div>
         <button
           type="button"

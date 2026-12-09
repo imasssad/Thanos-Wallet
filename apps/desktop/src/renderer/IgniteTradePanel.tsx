@@ -3,11 +3,12 @@
  * holds for this wallet, place an order against the price shown above, and
  * cancel what is still open.
  *
- * Unlike the web app, this build can actually do it: the renderer reaches
- * api.ignite.trade from the user's own machine, with the main process making
- * the replies readable (src/main/index.ts). It still probes first, because
- * Ignite may answer 451 for the user's own location, which is an answer
- * worth showing rather than a spinner.
+ * The transport is not in the way here, unlike the web app: the renderer
+ * reaches api.ignite.trade from the user's own machine, with the main process
+ * making the replies readable (src/main/index.ts). It still probes first,
+ * because Ignite may answer 451 for the user's own location, which is an
+ * answer worth showing rather than a spinner. None of this has been through
+ * a real sign-in at the live venue yet.
  */
 import React, { useMemo, useState } from 'react';
 import {
@@ -60,8 +61,10 @@ export function IgniteTradePanel({ route, quote, amount, markets }: {
       <div style={CARD}>
         <strong style={{ color: 'var(--text-primary)' }}>Trading on Ignite</strong>
         <div style={{ marginTop: 4 }}>
-          Ignite holds the funds it trades. Signing in proves this wallet owns the account — it
-          signs a message, never a transaction, and moves nothing.
+          Signing in proves this wallet owns the Ignite account. You will be asked to sign a
+          message that begins <strong style={{ color: 'var(--text-primary)' }}>“ignite.trade wants
+          you to sign in”</strong> — that is Ignite’s own site name, which their server requires.
+          It is a message, not a transaction: nothing is sent and nothing moves.
         </div>
         <button
           type="button"

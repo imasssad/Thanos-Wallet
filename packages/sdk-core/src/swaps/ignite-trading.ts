@@ -569,9 +569,20 @@ async function errorFor(response: Awaited<ReturnType<IgniteFetch>>): Promise<Err
     return new IgniteUnavailable('Ignite is rate limiting us', 'RATE_LIMITED',
       Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined);
   }
+  // A status with no code in the body still has a meaning worth keeping:
+  // 503 is a pause, 403 a refusal, and neither should fall through to a
+  // bare "Ignite answered 503".
+  const byStatus: Record<number, string> = {
+    401: 'UNAUTHORIZED',
+    403: 'FORBIDDEN',
+    404: 'NOT_FOUND',
+    409: 'CONFLICT',
+    500: 'INTERNAL_ERROR',
+    503: 'SERVICE_UNAVAILABLE',
+  };
   return new IgniteTradingError(
     detail || `Ignite answered ${response.status}`,
-    code || `HTTP_${response.status}`,
+    code || byStatus[response.status] || `HTTP_${response.status}`,
     response.status,
     detail,
   );
@@ -584,13 +595,30 @@ export async function fetchIgniteNonce(options: IgniteTradingOptions = {}): Prom
   return await request('/api/auth/nonce', 'GET', { ...options, session: null }, undefined, 'text') as string;
 }
 
+/**
+ * The domains Ignite will accept on line 1.
+ *
+ * Their verifier checks the domain against its own site hosts and answers
+ * `domain_mismatch` for anything else — so this is the venue's list, not
+ * ours, and naming our own wallet here fails every login.
+ */
+export const IGNITE_SIWE_DOMAINS: readonly string[] = ['ignite.trade', 'www.ignite.trade'];
+export const IGNITE_SIWE_DOMAIN = 'ignite.trade';
+export const IGNITE_SIWE_URI = 'https://ignite.trade';
+/** The statement from Ignite's own example, which names the venue being
+ *  signed in to — the user sees this line in the wallet's prompt. */
+export const IGNITE_SIWE_STATEMENT = 'Sign in to Ignite DEX with your Thanos Wallet.';
+/** Ignite's nonce lives five minutes; the message says the same. */
+export const IGNITE_SIWE_TTL_MS = 5 * 60 * 1000;
+
 export interface SiweMessageInput {
-  readonly domain: string;
+  readonly domain?: string;
   readonly address: string;
-  readonly uri: string;
+  readonly uri?: string;
   readonly chainId: number;
   readonly nonce: string;
   readonly issuedAt?: string;
+  readonly expirationTime?: string;
   readonly statement?: string;
 }
 
@@ -606,19 +634,35 @@ export function buildSiweMessage(input: SiweMessageInput): string {
   if (!/^0x[0-9a-fA-F]{40}$/.test(input.address)) {
     throw new Error(`Not an EVM address: ${String(input.address)}`);
   }
-  const statement = input.statement ?? 'Sign in to Ignite with your Thanos Wallet.';
-  const issuedAt = input.issuedAt ?? new Date().toISOString();
+  const domain = input.domain ?? IGNITE_SIWE_DOMAIN;
+  // Refused here rather than by the venue: a message naming anything else
+  // is rejected with domain_mismatch after the user has already signed it.
+  if (!IGNITE_SIWE_DOMAINS.includes(domain)) {
+    throw new Error(
+      `Ignite will not accept a sign-in message for "${domain}" — line 1 must name one of ${IGNITE_SIWE_DOMAINS.join(', ')}`,
+    );
+  }
+  if (!input.nonce) throw new Error('Ignite sign-in needs the nonce it issued');
+
+  const statement = input.statement ?? IGNITE_SIWE_STATEMENT;
+  const issuedAtMs = input.issuedAt ? Date.parse(input.issuedAt) : Date.now();
+  const issuedAt = input.issuedAt ?? new Date(issuedAtMs).toISOString();
+  const expirationTime = input.expirationTime ?? new Date(issuedAtMs + IGNITE_SIWE_TTL_MS).toISOString();
+
+  // LF line endings, no trailing newline — the server checks the exact text
+  // the signature covers.
   return [
-    `${input.domain} wants you to sign in with your Ethereum account:`,
+    `${domain} wants you to sign in with your Ethereum account:`,
     input.address,
     '',
     statement,
     '',
-    `URI: ${input.uri}`,
+    `URI: ${input.uri ?? IGNITE_SIWE_URI}`,
     'Version: 1',
     `Chain ID: ${input.chainId}`,
     `Nonce: ${input.nonce}`,
     `Issued At: ${issuedAt}`,
+    `Expiration Time: ${expirationTime}`,
   ].join('\n');
 }
 
@@ -647,8 +691,9 @@ export async function verifyIgniteSiwe(
 export async function signInToIgnite(
   input: {
     address: string;
-    domain: string;
-    uri: string;
+    /** Defaults to Ignite's own host, the only thing their verifier takes. */
+    domain?: string;
+    uri?: string;
     chainId: number;
     signMessage: (message: string) => Promise<string>;
     statement?: string;
@@ -743,6 +788,57 @@ function requireSession(options: IgniteTradingOptions): void {
   }
 }
 
+/* ───────────────────────────── reachability ───────────────────────────── */
+
+/**
+ * What a client can conclude about reaching the venue.
+ *
+ * Kept apart deliberately: "your region is blocked" and "this browser was
+ * not allowed to read the reply" are different facts with different
+ * remedies, and showing one in place of the other sends the user chasing
+ * the wrong thing.
+ */
+export type IgniteReachVerdict =
+  /** Ignite answered and will deal with this caller. */
+  | 'ok'
+  /** Ignite answered: this location may not trade (451). */
+  | 'restricted'
+  /** Something answered, but the caller was not allowed to read it — a
+   *  browser with no access-control-allow-origin for this host. */
+  | 'cors'
+  /** Nothing answered at all. */
+  | 'offline'
+  /** Ignite is reachable and unwell: a pause, a rate limit, a 5xx. */
+  | 'down';
+
+/**
+ * Turn a failed probe into a verdict.
+ *
+ * `answered` is what a second, opaque request found out: true means a reply
+ * exists that we were not allowed to read. A caller with no way to ask that
+ * question (anything that is not a browser) passes false, and a dead
+ * connection is then reported as what it is.
+ */
+export function classifyReachFailure(error: unknown, answered: boolean): IgniteReachVerdict {
+  if (error instanceof IgniteUnavailable) {
+    switch (error.code) {
+      case 'RESTRICTED_JURISDICTION': return 'restricted';
+      case 'NETWORK':
+      case 'TIMEOUT': return answered ? 'cors' : 'offline';
+      default: return 'down';
+    }
+  }
+  // Only an auth-shaped refusal counts as "reachable and usable": a 401 or
+  // a 403 means the venue is there and wants a session, which the user can
+  // supply. Anything else — a 503 pause, a 5xx, an unexpected 404 — means
+  // the probe did not get what it asked for, and offering a sign-in button
+  // would be a promise the venue has not made.
+  if (error instanceof IgniteTradingError) {
+    return error.status === 401 || error.status === 403 ? 'ok' : 'down';
+  }
+  return 'down';
+}
+
 /* ───────────────────────────── wording ───────────────────────────── */
 
 /**
@@ -761,7 +857,8 @@ export function describeTradingError(e: unknown): string {
       case 'INSUFFICIENT_BALANCE': return 'Not enough balance in your Ignite account for this order.';
       case 'LAX_PROVENANCE_REQUIRED':
         return 'Ignite will only trade LAX it can trace to this market’s own contract. The LAX in your Ignite account came from somewhere else.';
-      case 'CUSTODY_HOLD': return 'Ignite has put a custody hold on this account. Only they can lift it.';
+      case 'CUSTODY_HOLD':
+        return 'Ignite has placed a custody hold on this account, so it will not release funds for an order. Only Ignite can lift it — contact their support.';
       case 'SETTLEMENT_FAILED': return 'Ignite accepted the order but could not settle it.';
       case 'MARKET_NOT_TRADING':
       case 'MARKET_PRE_OPEN': return 'This market is not trading right now.';
@@ -777,15 +874,25 @@ export function describeTradingError(e: unknown): string {
       case 'ASSET_HALTED': return 'Trading in this asset is halted.';
       case 'ORDER_NOT_FOUND': return 'That order is no longer open.';
       case 'OPERATIONAL_PAUSED':
-      case 'SERVICE_UNAVAILABLE': return 'Ignite has paused trading.';
+      case 'SERVICE_UNAVAILABLE':
+        return 'Ignite has paused trading. Nothing was placed — try again later.';
       case 'STALE_TERMS_VERSION': return 'Ignite has new terms to accept before trading.';
+      // The 401s from /api/auth/verify. Each says what the user can do,
+      // because "sign-in failed" leaves them pressing the same button.
       case 'signature_mismatch':
-      case 'address_mismatch': return 'That signature did not match this wallet.';
+        return 'That signature did not match this wallet. Make sure the right account is selected and try again.';
+      case 'address_mismatch':
+        return 'The message was signed by a different account than the one it names. Try signing in again.';
       case 'message_expired':
-      case 'nonce_expired': return 'The sign-in took too long. Try again.';
+      case 'nonce_expired':
+        return 'The sign-in took longer than five minutes and expired. Try again.';
       case 'nonce_invalid':
-      case 'nonce_missing': return 'Ignite did not accept that sign-in. Try again.';
-      case 'domain_mismatch': return 'Ignite did not recognise this app. It may need to allow this build.';
+      case 'nonce_missing':
+        return 'That sign-in code was already used or has been replaced. Try again.';
+      case 'malformed_message':
+        return 'Ignite could not read the sign-in message. This is a bug in the wallet, not something you can fix — please report it.';
+      case 'domain_mismatch':
+        return 'Ignite rejected the sign-in message because of the site name it carries. This is a bug in the wallet, not something you can fix — please report it.';
       case 'INVALID_ORDER':
       case 'VALIDATION_ERROR':
       case 'BAD_REQUEST': return e.detail || e.message;

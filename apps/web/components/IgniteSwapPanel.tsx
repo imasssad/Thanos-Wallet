@@ -65,7 +65,7 @@ export function IgniteSwapPanel() {
   const route: IgniteRoute | null = useMemo(() => findRoute(routes, from, to), [routes, from, to]);
   /** Whether this browser can reach Ignite's trading API at all. The price
    *  side goes through our proxy; trading cannot (see lib/ignite-trading). */
-  const { reach, markets } = useIgniteReach(true);
+  const { reach, markets, message: reachMessage } = useIgniteReach(true);
   const { loading, quote, error } = useIgniteQuote(route, amount, true);
   /** The market's own base and quote, for any line that quotes a price in
    *  the book's terms rather than the user's direction. */
@@ -172,14 +172,22 @@ export function IgniteSwapPanel() {
           fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5,
         }}>
           <strong style={{ color: 'var(--text-primary)' }}>{
-            reach === 'restricted'
-              ? 'Prices are live from Ignite. Trading isn’t available in this location.'
+            reach === 'restricted' ? 'Prices are live from Ignite. Trading isn’t available in your region.'
+              : reach === 'offline' ? 'Prices are live from Ignite. The wallet can’t reach its trading API from this device.'
+              : reach === 'down' ? 'Prices are live from Ignite. Its trading API isn’t accepting orders right now.'
+              : reach === 'probing' ? 'Prices are live from Ignite.'
               : 'Prices are live from Ignite. Trading isn’t open in this browser yet.'
           }</strong>
           <div style={{ marginTop: 4 }}>
             {reach === 'restricted'
               ? 'Ignite decides where it may be used from your own connection, and it has declined this one. Prices stay visible.'
-              : 'Ignite’s trading API does not yet accept requests from a browser on this domain, so signing in and placing orders are only possible in the desktop app and the extension. Prices work everywhere.'}
+              : reach === 'down'
+                ? (reachMessage ?? 'Ignite answered, but not with something the wallet can trade against.')
+                : reach === 'offline'
+                  ? 'Nothing answered at api.ignite.trade. Check the connection and reopen this screen.'
+                  : reach === 'probing'
+                    ? 'Checking whether Ignite will accept trades from this browser…'
+                    : 'Ignite’s trading API does not accept requests from a web page on this domain, so the wallet cannot sign in from here. It also means the wallet cannot tell from a browser whether your region would be allowed.'}
           </div>
           <div style={{ marginTop: 4 }}>
             Ignite is an order book that holds funds while they trade: trading there means depositing
