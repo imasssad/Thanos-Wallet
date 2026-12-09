@@ -179,7 +179,15 @@ import { reviewSigningRequest, checkRecipient } from './lib/sign-review';
 import { SignReviewPanel } from './components/SignReviewPanel';
 import {
   findRoute, forDisplay, routeTargets, useIgnitePairs, useIgniteQuote,
+  type IgniteRoute,
 } from './lib/ignite-prices';
+import type { BookQuote } from './lib/swaps/ignite-market-data';
+import type { IgniteMarket } from './lib/swaps/ignite-trading';
+import { spendableLaxBalance, unspendableLaxBalances } from './lib/swaps/ignite-trading';
+import {
+  balanceFor, igniteSignerAddress, openOrders,
+  useIgniteAccount, useIgnitePlacement, useIgniteReach, useIgniteSession, useIgniteSignIn,
+} from './lib/ignite-trading';
 import { MultiSigScreen } from './components/MultiSig';
 import { loadDappConnections, getGrant, grantConnection } from './lib/dapp-connections';
 import {
@@ -6480,6 +6488,187 @@ function useIgniteEnabled(): boolean {
 }
 
 /**
+ * The trading half of the Swap screen: sign in to Ignite, see what the venue
+ * holds for this wallet, place an order against the price shown above, and
+ * cancel what is still open.
+ *
+ * The phone can do all of it: it reaches Ignite directly from the user's own
+ * connection, which is both what makes the jurisdiction check read the user
+ * and why there is no CORS to arrange (the web app is the one that cannot).
+ * It still probes first — Ignite may answer 451 for this location, and
+ * saying so beats a spinner.
+ */
+function IgniteTradePanel({ route, quote, amount, markets }: {
+  route: IgniteRoute | null;
+  quote: BookQuote | null;
+  amount: string;
+  markets: readonly IgniteMarket[];
+}) {
+  const C = useColors();
+  const session = useIgniteSession();
+  const address = useMemo(() => igniteSignerAddress(), []);
+  const { busy: signingIn, error: signInError, signIn, signOut } = useIgniteSignIn(address);
+  const { portfolio, orders, error: accountError, refresh } = useIgniteAccount(session);
+  const { busy, error: placeError, result, place, cancel, reset } = useIgnitePlacement(session, refresh);
+  const [confirming, setConfirming] = useState(false);
+
+  const market = useMemo(
+    () => markets.find(m => m.symbol.toUpperCase() === (route?.tickerId ?? '').toUpperCase()) ?? null,
+    [markets, route],
+  );
+  const [baseSym, quoteSym] = (route?.tickerId ?? '_').split('_');
+  const live = openOrders(orders);
+
+  const Card = ({ children }: { children: React.ReactNode }) => (
+    <View style={{
+      marginTop: 14, padding: 12, borderRadius: 12,
+      backgroundColor: C.bgElevated, borderWidth: 1, borderColor: C.borderDefault, gap: 4,
+    }}>{children}</View>
+  );
+
+  const Row = ({ label, value, tone }: { label: string; value: string; tone?: string }) => (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10, marginTop: 5 }}>
+      <Text style={{ color: C.textMuted, fontSize: 12 }}>{label}</Text>
+      <Text style={{ color: tone ?? C.textPrimary, fontSize: 12, fontWeight: '700', flexShrink: 1, textAlign: 'right' }}>{value}</Text>
+    </View>
+  );
+
+  const Button = ({ label, onPress, disabled, kind }: {
+    label: string; onPress: () => void; disabled?: boolean; kind?: 'primary' | 'ghost';
+  }) => (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      disabled={disabled}
+      style={{
+        flex: 1, paddingVertical: 11, borderRadius: 10, alignItems: 'center',
+        backgroundColor: kind === 'ghost' ? 'transparent' : C.blue,
+        borderWidth: kind === 'ghost' ? 1 : 0, borderColor: C.borderDefault,
+        opacity: disabled ? 0.45 : 1,
+      }}
+    >
+      <Text style={{ color: kind === 'ghost' ? C.textSecondary : '#fff', fontWeight: '700', fontSize: 13 }}>{label}</Text>
+    </Pressable>
+  );
+
+  if (!session) {
+    return (
+      <Card>
+        <Text style={{ color: C.textPrimary, fontSize: 13, fontWeight: '700' }}>Trading on Ignite</Text>
+        <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
+          Ignite holds the funds it trades. Signing in proves this wallet owns the account — it signs
+          a message, never a transaction, and moves nothing.
+        </Text>
+        <View style={{ flexDirection: 'row', marginTop: 8 }}>
+          <Button
+            label={signingIn ? 'Signing…' : 'Sign in to Ignite'}
+            disabled={signingIn || !address}
+            onPress={() => { void signIn(); }}
+          />
+        </View>
+        {signInError && <Text style={{ color: C.red, fontSize: 12, marginTop: 6 }}>{signInError}</Text>}
+      </Card>
+    );
+  }
+
+  const spendAsset = route?.from ?? '';
+  const held = balanceFor(portfolio, spendAsset);
+  const laxSpendable = spendableLaxBalance(portfolio, market);
+  const laxStranded = unspendableLaxBalances(portfolio, market);
+  const laxIsTheSpend = spendAsset.toUpperCase() === 'LAX';
+
+  /** A market order for exactly what the price above was quoted for: a buy
+   *  spends the quote asset, a sell gives up base units. */
+  const draft = route && amount.trim() && Number(amount) > 0
+    ? route.side === 'buy'
+      ? { market: route.tickerId, side: 'buy' as const, type: 'market' as const, quoteAmount: amount.trim(), timeInForce: 'IOC' as const }
+      : { market: route.tickerId, side: 'sell' as const, type: 'market' as const, size: amount.trim(), timeInForce: 'IOC' as const }
+    : null;
+
+  return (
+    <Card>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={{ color: C.textPrimary, fontSize: 13, fontWeight: '700' }}>Your Ignite account</Text>
+        <Pressable accessibilityRole="button" onPress={signOut} hitSlop={8}>
+          <Text style={{ color: C.textMuted, fontSize: 12, textDecorationLine: 'underline' }}>Sign out</Text>
+        </Pressable>
+      </View>
+
+      <Row label={`${spendAsset || 'Balance'} available`} value={held ? forDisplay(held) : '—'}/>
+      <Row label="Fees" value={market ? `${market.takerFeeBps / 100}% taker` : '—'} tone={C.textSecondary}/>
+
+      {/* The LAX rule, stated before the order rather than after a 400:
+          Ignite only spends LAX it can trace to this market's own contract. */}
+      {laxIsTheSpend && (
+        <Text style={{ fontSize: 12, lineHeight: 17, marginTop: 6, color: laxSpendable ? C.textSecondary : C.yellow }}>
+          {laxSpendable
+            ? `${forDisplay(laxSpendable.available)} LAX in your Ignite account is traceable to this market’s contract and can be traded.`
+            : `Ignite is holding no LAX it can trace to this market’s own contract, so it will refuse to trade${laxStranded.length ? ' the LAX it does hold for you' : ''}.`}
+        </Text>
+      )}
+
+      {accountError && <Text style={{ color: C.red, fontSize: 12, marginTop: 6 }}>{accountError}</Text>}
+
+      {/* Placing. The confirm step exists because this spends a real balance
+          at a venue that holds it; the price can move between the quote and
+          the fill, and a market order takes whatever is there. */}
+      {draft && (confirming ? (
+        <View style={{ marginTop: 8, gap: 4 }}>
+          <Text style={{ color: C.textPrimary, fontSize: 13, fontWeight: '700' }}>
+            {route?.side === 'buy'
+              ? `Spend ${forDisplay(amount)} ${quoteSym} on ${baseSym}`
+              : `Sell ${forDisplay(amount)} ${baseSym} for ${quoteSym}`}
+          </Text>
+          <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
+            {quote
+              ? `About ${forDisplay(quote.receive)} ${route?.to} at the book’s current prices. A market order takes what is there when it lands, which may differ.`
+              : 'There is no live price for this amount right now.'}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+            <Button label={busy ? 'Placing…' : 'Confirm order'} disabled={busy} onPress={() => { void place(draft, market); setConfirming(false); }}/>
+            <Button label="Back" kind="ghost" disabled={busy} onPress={() => setConfirming(false)}/>
+          </View>
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', marginTop: 8 }}>
+          <Button
+            label={market ? `Place ${route?.side === 'buy' ? 'buy' : 'sell'} order` : 'Ignite does not list this market'}
+            disabled={busy || !market}
+            onPress={() => { reset(); setConfirming(true); }}
+          />
+        </View>
+      ))}
+
+      {placeError && <Text style={{ color: C.red, fontSize: 12, marginTop: 6 }}>{placeError}</Text>}
+
+      {result && (
+        <Text style={{ fontSize: 12, marginTop: 6, color: result.accepted ? C.green : C.yellow }}>
+          {result.accepted
+            ? `Order ${result.status.replace(/_/g, ' ')} — ${forDisplay(result.filledSize)} ${baseSym} filled.`
+            : 'Ignite did not accept that order.'}
+        </Text>
+      )}
+
+      {live.length > 0 && (
+        <View style={{ marginTop: 10 }}>
+          <Text style={{ color: C.textPrimary, fontSize: 12, fontWeight: '700' }}>Open orders</Text>
+          {live.map(o => (
+            <View key={o.id} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 6 }}>
+              <Text style={{ color: C.textSecondary, fontSize: 12, flexShrink: 1 }}>
+                {o.side} {forDisplay(o.size)} {o.market}{o.price ? ` @ ${forDisplay(o.price)}` : ''}
+              </Text>
+              <Pressable accessibilityRole="button" onPress={() => { void cancel(o.id); }} disabled={busy} hitSlop={8}>
+                <Text style={{ color: C.red, fontSize: 12, textDecorationLine: 'underline' }}>Cancel</Text>
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      )}
+    </Card>
+  );
+}
+
+/**
  * The Swap screen's live half: real Ignite prices, walked out of the order
  * book, for a pair the user picks.
  *
@@ -6514,6 +6703,9 @@ function IgniteSwapPanel() {
   }, [routes]);
 
   const route = useMemo(() => findRoute(routes, from, to), [routes, from, to]);
+  /** Whether Ignite will deal with this phone at all — it answers that from
+   *  the user's own IP, and 451 is an answer worth showing. */
+  const { reach, markets } = useIgniteReach(true);
   const { loading, quote, error } = useIgniteQuote(route, amount, true);
   /** The market's own base and quote, for any line that quotes a price in
    *  the book's terms rather than the user's direction. */
@@ -6627,18 +6819,27 @@ function IgniteSwapPanel() {
         </View>
       )}
 
-      {/* Custody. Thanos is a self-custody wallet; Ignite is not a swap
-          contract but an exchange that holds funds while they trade. The
-          user is told before, not after. */}
-      <View style={{ backgroundColor: C.bgElevated, borderWidth: 1, borderColor: C.borderDefault, borderRadius: 12, padding: 12, gap: 4 }}>
-        <Text style={{ color: C.textPrimary, fontSize: 12, fontWeight: '700', lineHeight: 17 }}>
-          Prices are live from Ignite. Trading isn’t open in the wallet yet.
-        </Text>
-        <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
-          Ignite is an order book that holds funds while they trade: swapping there means depositing
-          into Ignite’s custody first, and withdrawing afterwards. That step is being built.
-        </Text>
-      </View>
+      {/* Custody and trading. Ignite is not a swap contract but an exchange
+          that holds funds while they trade, so the user is told before, not
+          after. */}
+      {reach === 'ok' ? (
+        <IgniteTradePanel route={route} quote={quote} amount={amount} markets={markets}/>
+      ) : (
+        <View style={{ backgroundColor: C.bgElevated, borderWidth: 1, borderColor: C.borderDefault, borderRadius: 12, padding: 12, gap: 4 }}>
+          <Text style={{ color: C.textPrimary, fontSize: 12, fontWeight: '700', lineHeight: 17 }}>
+            {reach === 'restricted'
+              ? 'Prices are live from Ignite. Trading isn’t available in this location.'
+              : reach === 'probing'
+                ? 'Prices are live from Ignite.'
+                : 'Prices are live from Ignite. Its trading API is not answering right now.'}
+          </Text>
+          <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
+            {reach === 'restricted'
+              ? 'Ignite decides where it may be used from your own connection, and it has declined this one. Prices stay visible.'
+              : 'Ignite is an order book that holds funds while they trade: trading there means depositing into Ignite’s custody first, and withdrawing afterwards.'}
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
