@@ -15,7 +15,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const FILES = ['amount.ts', 'validate.ts', 'messages.ts', 'provider-flags.ts', 'ignite-market-data.ts', 'ignite-routes.ts', 'ignite-trading.ts'];
+const FILES = ['amount.ts', 'validate.ts', 'messages.ts', 'provider-flags.ts', 'ignite-market-data.ts', 'ignite-routes.ts', 'ignite-trading.ts', 'ignite-escrow.ts'];
 const SRC_DIR = 'packages/sdk-core/src/swaps';
 const DEST_DIR = 'apps/mobile/lib/swaps';
 

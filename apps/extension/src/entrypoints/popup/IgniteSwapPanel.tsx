@@ -19,6 +19,7 @@ import {
   findRoute, forDisplay, routeTargets, useIgnitePairs, useIgniteQuote, type IgniteRoute,
 } from '../../lib/ignite-prices';
 import { IgniteTradePanel } from './IgniteTradePanel';
+import { IgniteDepositPanel } from './IgniteDepositPanel';
 import { useIgniteReach } from '../../lib/ignite-trading';
 
 /** Opening pair: buying LAX with USDC is the side of LAX_USDC that has
@@ -42,6 +43,7 @@ function Row({ label, children, muted }: { label: string; children: React.ReactN
 
 export function IgniteSwapPanel() {
   const { loading: pairsLoading, routes, symbols, error: pairsError } = useIgnitePairs(true);
+  const [showDeposit, setShowDeposit] = useState(false);
   const [from, setFrom] = useState(PREFERRED_FROM);
   const [to, setTo] = useState(PREFERRED_TO);
   const [amount, setAmount] = useState('');
@@ -205,6 +207,20 @@ export function IgniteSwapPanel() {
           </div>
         </div>
       )}
+
+      {/* Deposits need no sign-in and no trading API: Ignite takes them as
+          plain on-chain transfers to an escrow address it publishes. */}
+      <button
+        type="button"
+        onClick={() => setShowDeposit(v => !v)}
+        aria-expanded={showDeposit}
+        style={{
+          marginTop: 12, background: 'none', border: 'none', padding: 0,
+          color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 12,
+          textDecoration: 'underline',
+        }}
+      >{showDeposit ? 'Hide deposit details' : 'How to get funds into Ignite'}</button>
+      {showDeposit && <IgniteDepositPanel initialSymbol={route?.from}/>}
     </div>
   );
 }
