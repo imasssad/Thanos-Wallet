@@ -58,7 +58,7 @@ export function IgniteSwapPanel() {
     const preferred = findRoute(routes, PREFERRED_FROM, PREFERRED_TO) ?? routes[0];
     setFrom(preferred.from);
     setTo(preferred.to);
-  }, [routes]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [routes]);
 
   const route: IgniteRoute | null = useMemo(() => findRoute(routes, from, to), [routes, from, to]);
   const { loading, quote, error } = useIgniteQuote(route, amount, true);
@@ -75,7 +75,7 @@ export function IgniteSwapPanel() {
 
   useEffect(() => {
     if (toOptions.length && !toOptions.some(s => s.toUpperCase() === to.toUpperCase())) setTo(toOptions[0]);
-  }, [toOptions]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [toOptions]);
 
   if (pairsLoading) {
     return <div style={{ padding: '18px 4px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>Loading Ignite markets…</div>;
