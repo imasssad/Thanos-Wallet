@@ -189,6 +189,10 @@ import {
   useDepositRoutes, useIgniteEscrow,
 } from './lib/ignite-escrow';
 import {
+  chainSupport as depositChainSupport, depositSendProblems,
+  useDepositSend,
+} from './lib/ignite-deposit-send';
+import {
   balanceFor, igniteSignerAddress, openOrders,
   useIgniteAccount, useIgnitePlacement, useIgniteReach, useIgniteSession, useIgniteSignIn,
 } from './lib/ignite-trading';
@@ -6528,10 +6532,16 @@ function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }) {
   const { rails, answerFor } = useDepositRoutes(config, symbol);
   const [chainId, setChainId] = useState<number | null>(null);
   const [amount, setAmount] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const { busy, error: sendError, result, send, reset } = useDepositSend();
 
   useEffect(() => {
     if (symbols.length && !symbols.includes(symbol)) setSymbol(symbols[0]);
   }, [symbols]);
+
+  // Changing the asset, chain or amount invalidates whatever was about to
+  // be confirmed: the confirmation names a specific transfer.
+  useEffect(() => { setConfirming(false); reset(); }, [symbol, chainId, amount, reset]);
 
   // Prefer a chain that can actually take it, not simply the first listed.
   useEffect(() => {
@@ -6589,6 +6599,11 @@ function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }) {
   const target = answer?.ok ? answer.target : null;
   const problems = target && amount.trim() ? depositAmountProblems(amount.trim(), target) : [];
   const chainLabel = rails.find(r => r.chainId === chainId)?.chain ?? '—';
+  const support = depositChainSupport(target);
+  const sendProblems = target ? depositSendProblems(target, amount) : ['Pick a route Ignite can take.'];
+  /** What stops the send that the amount checks above have not already
+   *  said. Repeating a sentence twice on one screen reads as two faults. */
+  const sendBlockers = sendProblems.filter(pb => !problems.includes(pb));
 
   return (
     <View style={{ marginTop: 12, gap: 8 }}>
@@ -6660,17 +6675,90 @@ function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }) {
             <Text style={{ color: C.green, fontSize: 12 }}>That meets Ignite’s minimum for this route.</Text>
           )}
 
+          {/* Sending it from here. Offered only for a route this wallet can
+              sign, and never without the confirmation below it. */}
+          {!result && (sendProblems.length === 0 ? (
+            confirming ? (
+              <View style={{
+                marginTop: 4, backgroundColor: C.bgElevated, borderWidth: 1, borderColor: C.yellow,
+                borderRadius: 12, padding: 12, gap: 4,
+              }}>
+                <Text style={{ color: C.textPrimary, fontSize: 13, fontWeight: '700', lineHeight: 18 }}>
+                  Send {amount.trim()} {target.symbol} to Ignite on {support?.name ?? target.chain}?
+                </Text>
+                <Text selectable style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
+                  To {target.escrowAddress} — Ignite’s escrow, not an address of yours.
+                </Text>
+                <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
+                  From this wallet’s active account — Ignite credits the account that sends, so this
+                  must be the account you sign in with.
+                </Text>
+                <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
+                  This leaves self-custody. Once it arrives, only Ignite can move it, and the wallet
+                  cannot withdraw it: {IGNITE_WITHDRAWALS_UNSUPPORTED}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => { void send(target, amount.trim()); }}
+                    style={{ flex: 1, paddingVertical: 11, borderRadius: 10, alignItems: 'center', backgroundColor: C.blue, opacity: busy ? 0.45 : 1 }}
+                  >
+                    <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>{busy ? 'Sending…' : 'Send deposit'}</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => setConfirming(false)}
+                    style={{ flex: 1, paddingVertical: 11, borderRadius: 10, alignItems: 'center', borderWidth: 1, borderColor: C.borderDefault }}
+                  >
+                    <Text style={{ color: C.textSecondary, fontWeight: '700', fontSize: 13 }}>Back</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setConfirming(true)}
+                style={{ paddingVertical: 11, borderRadius: 10, alignItems: 'center', backgroundColor: C.blue }}
+              >
+                <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>
+                  Send {amount.trim()} {target.symbol} from this wallet
+                </Text>
+              </Pressable>
+            )
+          ) : (
+            !!amount.trim() && sendBlockers.length > 0 && (
+              <Text style={{ color: C.textMuted, fontSize: 12, lineHeight: 17 }}>{sendBlockers[0]}</Text>
+            )
+          ))}
+
+          {sendError && <Text style={{ color: C.red, fontSize: 12, lineHeight: 17 }}>{sendError}</Text>}
+
+          {result && (
+            <View style={{
+              marginTop: 4, backgroundColor: C.bgElevated, borderWidth: 1, borderColor: C.borderDefault,
+              borderRadius: 12, padding: 12, gap: 4,
+            }}>
+              <Text style={{ color: C.textPrimary, fontSize: 12, fontWeight: '700' }}>Deposit sent.</Text>
+              <Text selectable style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>{result.hash}</Text>
+              <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
+                Ignite credits it after {target.confirmations} confirmations. It will appear in your
+                Ignite balance, not in this wallet.
+              </Text>
+            </View>
+          )}
+
           <View style={{
             marginTop: 4, backgroundColor: C.bgElevated, borderWidth: 1, borderColor: C.borderDefault,
             borderRadius: 12, padding: 12, gap: 4,
           }}>
             <Text style={{ color: C.textPrimary, fontSize: 12, fontWeight: '700', lineHeight: 17 }}>
-              Send it yourself, from the Send screen.
+              Send {target.symbol} on {target.chain} and nothing else.
             </Text>
             <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
-              The wallet does not send deposits for you: this address belongs to Ignite, and once funds
-              arrive they are in Ignite’s custody, not yours. Send {target.symbol} on {target.chain} and
-              nothing else — another asset, or the right asset on another chain, is lost.
+              This address belongs to Ignite. Another asset, or the right asset on another chain, is
+              lost — and once funds arrive they are in Ignite’s custody, not yours.
             </Text>
             <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>{IGNITE_WITHDRAWALS_UNSUPPORTED}</Text>
           </View>

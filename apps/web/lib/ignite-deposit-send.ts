@@ -19,7 +19,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { DepositTarget } from '@thanos/sdk-core';
-import { depositAmountProblems } from '@thanos/sdk-core';
+import { depositSendRefusals } from '@thanos/sdk-core';
 import { getEvmChain } from './evm-chains';
 import { SendError, sendEvmToken, sendNativeEvm, type SendResult } from './signer';
 import { getSignerAddress } from './signer-client';
@@ -47,16 +47,7 @@ export function chainSupport(target: DepositTarget | null): { name: string; expl
  * shown next to a button that moves real funds.
  */
 export function depositSendProblems(target: DepositTarget | null, amount: string): string[] {
-  if (!target) return ['Pick an asset and a chain Ignite can take.'];
-  const problems = [...depositAmountProblems(amount.trim(), target)];
-  if (!chainSupport(target)) {
-    problems.push(`This wallet cannot sign on ${target.chain} (chain ${target.chainId}), so it cannot send this deposit.`);
-  }
-  if (!target.native && !target.tokenAddress) {
-    // depositTargetFor already refuses this; belt and braces before a send.
-    problems.push('Ignite published no token contract for this route.');
-  }
-  return problems;
+  return depositSendRefusals(target, amount, { canSign: !!chainSupport(target) });
 }
 
 /** The address Ignite will credit — the account this wallet sends from. */
