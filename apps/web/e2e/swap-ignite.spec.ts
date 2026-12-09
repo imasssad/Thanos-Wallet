@@ -65,11 +65,18 @@ async function withIgnite(page: Page, opts: { enabled?: boolean } = {}): Promise
     const book = ticker === 'JOT_LAX' ? JOT_LAX : LAX_USDC;
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(book) });
   });
-  // The trading API is a DIFFERENT host from the price proxy, and today a
-  // browser cannot reach it: api.ignite.trade sends no
-  // access-control-allow-origin for ours, which the browser surfaces as a
-  // failed request. That is the default here, so every price test runs
-  // against what users actually get.
+  // The trading API is a DIFFERENT host from the price proxy, and the wallet
+  // probes it on every Swap screen. Aborted here so the price tests never
+  // touch the network.
+  //
+  // NOTE this is the "nothing answered" state, not the CORS wall users
+  // actually meet today. A CORS wall cannot be staged here: Playwright's
+  // route.fulfill() is served to the page regardless of
+  // access-control-allow-origin, and Sec-Fetch-Mode is not visible to a
+  // route handler, so there is no way to let the opaque probe through while
+  // failing the readable one. The branch that tells those two apart is
+  // tested directly instead — classifyReachFailure in
+  // packages/sdk-core/src/__tests__/ignite-trading.test.ts.
   await page.route('https://api.ignite.trade/**', route => route.abort('failed'));
 }
 
@@ -153,7 +160,7 @@ test.describe('Swap — live Ignite prices', () => {
     // A wallet that sends funds to a custodial venue has to say so before,
     // not after. Which sentence it uses depends on whether the browser can
     // reach the trading API at all; withIgnite() leaves it as users have it.
-    await expect(page.getByText(/Trading isn’t open in this browser yet/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/can’t reach its trading API from this device/)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/depositing\s+into Ignite’s custody/)).toBeVisible();
   });
 
@@ -166,15 +173,48 @@ test.describe('Swap — live Ignite prices', () => {
 });
 
 test.describe('Swap — trading on Ignite', () => {
-  test('says plainly that a browser cannot trade yet, and still shows prices', async ({ page }) => {
+  test('offers no sign-in it cannot honour, and still shows prices', async ({ page }) => {
     await withIgnite(page);
     await openSwap(page);
-    await expect(page.getByText('Trading isn’t open in this browser yet.')).toBeVisible();
-    await expect(page.getByText(/only possible in the desktop app and the extension/)).toBeVisible();
+    // Whatever the reason, the screen must not claim the region is the
+    // problem when it has not heard that from Ignite.
+    await expect(page.getByText(/can’t reach its trading API from this device/)).toBeVisible();
+    await expect(page.getByText(/isn’t available in your region/)).toHaveCount(0);
     // The price half keeps working regardless.
     await page.getByLabel(/^Amount of /).fill('100');
     await expect(page.getByText('Book levels used')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign in to Ignite' })).toHaveCount(0);
+  });
+
+  test('says the region is blocked only when Ignite says so', async ({ page }) => {
+    await withIgnite(page);
+    // A 451 the browser is allowed to read: the geo case, once Ignite serves
+    // our origin. The wording has to change with it.
+    await page.unroute('https://api.ignite.trade/**');
+    await page.route('https://api.ignite.trade/**', route => route.fulfill({
+      status: 451,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify({ error: 'blocked', code: 'RESTRICTED_JURISDICTION' }),
+    }));
+    await openSwap(page);
+    await expect(page.getByText(/Trading isn’t available in your region/)).toBeVisible();
+    await expect(page.getByText(/Trading isn’t open in this browser yet/)).toHaveCount(0);
+  });
+
+  test('reports a pause as a pause, with the venue’s own reason', async ({ page }) => {
+    await withIgnite(page);
+    await page.unroute('https://api.ignite.trade/**');
+    await page.route('https://api.ignite.trade/**', route => route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify({ error: 'paused', code: 'OPERATIONAL_PAUSED' }),
+    }));
+    await openSwap(page);
+    await expect(page.getByText(/isn’t accepting orders right now/)).toBeVisible();
+    await expect(page.getByText(/paused trading/)).toBeVisible();
+    await expect(page.getByText(/isn’t available in your region/)).toHaveCount(0);
   });
 
   test('signs in, shows the venue’s balance, and places a market order', async ({ page }) => {

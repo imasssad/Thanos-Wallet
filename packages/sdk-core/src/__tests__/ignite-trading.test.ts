@@ -7,7 +7,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { InvalidAmount } from '../swaps/amount';
 import { IgniteUnavailable } from '../swaps/ignite-market-data';
+import { describeIgniteError } from '../swaps/ignite-routes';
 import {
+  classifyReachFailure,
+  IGNITE_SIWE_DOMAIN,
+  IGNITE_SIWE_DOMAINS,
   IgniteTradingError,
   buildSiweMessage,
   cancelAllIgniteOrders,
@@ -142,23 +146,62 @@ describe('LAX provenance', () => {
   });
 });
 
-describe('sign-in', () => {
-  it('builds the EIP-4361 message the user signs', () => {
-    const msg = buildSiweMessage({
-      domain: 'thanos.fi', address: '0x'.padEnd(42, 'b'), uri: 'https://thanos.fi',
-      chainId: 9005, nonce: 'abc123', issuedAt: '2026-12-09T10:00:00.000Z',
-    });
-    expect(msg.split('\n')[0]).toBe('thanos.fi wants you to sign in with your Ethereum account:');
-    expect(msg).toContain('Nonce: abc123');
-    expect(msg).toContain('Chain ID: 9005');
-    expect(msg).toContain('Issued At: 2026-12-09T10:00:00.000Z');
+describe('the SIWE message', () => {
+  const ADDRESS = '0x'.padEnd(42, 'b');
+
+  /* Ignite's verifier reads line 1 and checks the domain against its own
+     site hosts: anything else is domain_mismatch, discovered only after the
+     user has signed. This test is the guard on that. */
+  it('names Ignite on line 1, never this wallet', () => {
+    const msg = buildSiweMessage({ address: ADDRESS, chainId: 9005, nonce: 'abc123' });
+    const line1 = msg.split('\n')[0];
+    expect(line1).toBe('ignite.trade wants you to sign in with your Ethereum account:');
+    expect(line1.startsWith(`${IGNITE_SIWE_DOMAIN} wants you to sign in`)).toBe(true);
+    expect(line1).not.toContain('thanos.fi');
   });
 
-  it('refuses to build a message for something that is not an address', () => {
+  it('refuses to build a message for a domain Ignite will not accept', () => {
     expect(() => buildSiweMessage({
-      domain: 'thanos.fi', address: 'litho1xyz', uri: 'https://thanos.fi', chainId: 9005, nonce: 'n',
-    })).toThrow(/Not an EVM address/);
+      domain: 'thanos.fi', address: ADDRESS, chainId: 9005, nonce: 'n',
+    })).toThrow(/line 1 must name/);
+    for (const domain of IGNITE_SIWE_DOMAINS) {
+      expect(() => buildSiweMessage({ domain, address: ADDRESS, chainId: 9005, nonce: 'n' })).not.toThrow();
+    }
   });
+
+  it('carries the fields Ignite checks, in the order its example shows', () => {
+    const msg = buildSiweMessage({
+      address: ADDRESS, chainId: 9005, nonce: 'abc123', issuedAt: '2026-12-09T10:00:00.000Z',
+    });
+    const lines = msg.split('\n');
+    expect(lines[1]).toBe(ADDRESS);
+    expect(lines[2]).toBe('');
+    expect(lines[3]).toBe('Sign in to Ignite DEX with your Thanos Wallet.');
+    expect(lines[4]).toBe('');
+    expect(lines[5]).toBe('URI: https://ignite.trade');
+    expect(lines[6]).toBe('Version: 1');
+    expect(lines[7]).toBe('Chain ID: 9005');
+    expect(lines[8]).toBe('Nonce: abc123');
+    expect(lines[9]).toBe('Issued At: 2026-12-09T10:00:00.000Z');
+    // Expiration Time must be in the FUTURE of the issue time, or the
+    // verifier rejects the login it would otherwise accept.
+    expect(lines[10]).toBe('Expiration Time: 2026-12-09T10:05:00.000Z');
+  });
+
+  it('is LF-terminated with no trailing newline', () => {
+    const msg = buildSiweMessage({ address: ADDRESS, chainId: 9005, nonce: 'n' });
+    expect(msg).not.toContain('\r');
+    expect(msg.endsWith('\n')).toBe(false);
+  });
+
+  it('refuses to build a message with no nonce, or for something that is not an address', () => {
+    expect(() => buildSiweMessage({ address: ADDRESS, chainId: 9005, nonce: '' })).toThrow(/nonce/);
+    expect(() => buildSiweMessage({ address: 'litho1xyz', chainId: 9005, nonce: 'n' }))
+      .toThrow(/Not an EVM address/);
+  });
+});
+
+describe('sign-in', () => {
 
   it('signs the exact text it was handed, and keeps the session', async () => {
     const address = '0x'.padEnd(42, 'c');
@@ -168,10 +211,11 @@ describe('sign-in', () => {
       return jsonResponse({ sessionToken: 'session-token' });
     });
     const session = await signInToIgnite({
-      address, domain: 'thanos.fi', uri: 'https://thanos.fi', chainId: 9005,
+      address, chainId: 9005,
       signMessage: async (m) => { signed = m; return '0xdeadbeef'; },
     }, { fetchImpl: fetchImpl as never });
 
+    expect(signed.split('\n')[0]).toBe('ignite.trade wants you to sign in with your Ethereum account:');
     expect(signed).toContain('Nonce: nonce-42');
     expect(session.token).toBe('session-token');
     expect(session.address).toBe(address);
@@ -184,7 +228,7 @@ describe('sign-in', () => {
   it('refuses a wallet that returns no signature', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse('n'));
     await expect(signInToIgnite({
-      address: '0x'.padEnd(42, 'd'), domain: 'thanos.fi', uri: 'https://thanos.fi', chainId: 9005,
+      address: '0x'.padEnd(42, 'd'), chainId: 9005,
       signMessage: async () => '',
     }, { fetchImpl: fetchImpl as never })).rejects.toThrow(/no signature/);
   });
@@ -295,7 +339,86 @@ describe('reading the account', () => {
   });
 });
 
+describe('reach verdicts', () => {
+  /* The distinction this exists for: today a browser cannot read Ignite's
+     replies at all, and the wallet must not report that as "your region is
+     blocked" — nor the reverse once Ignite serves our origin. */
+  it('tells an unreadable reply apart from a dead connection', () => {
+    const network = new IgniteUnavailable('x', 'NETWORK');
+    expect(classifyReachFailure(network, true)).toBe('cors');
+    expect(classifyReachFailure(network, false)).toBe('offline');
+    const timeout = new IgniteUnavailable('x', 'TIMEOUT');
+    expect(classifyReachFailure(timeout, true)).toBe('cors');
+    expect(classifyReachFailure(timeout, false)).toBe('offline');
+  });
+
+  it('never calls a geo block a CORS problem', () => {
+    const geo = new IgniteUnavailable('x', 'RESTRICTED_JURISDICTION');
+    expect(classifyReachFailure(geo, true)).toBe('restricted');
+    expect(classifyReachFailure(geo, false)).toBe('restricted');
+  });
+
+  it('treats an auth refusal as reachable, and anything else as not usable', () => {
+    expect(classifyReachFailure(new IgniteTradingError('x', 'UNAUTHORIZED', 401), false)).toBe('ok');
+    expect(classifyReachFailure(new IgniteTradingError('x', 'FORBIDDEN', 403), false)).toBe('ok');
+    // A pause is not an invitation to sign in.
+    expect(classifyReachFailure(new IgniteTradingError('x', 'SERVICE_UNAVAILABLE', 503), false)).toBe('down');
+    expect(classifyReachFailure(new IgniteTradingError('x', 'INTERNAL_ERROR', 500), false)).toBe('down');
+    expect(classifyReachFailure(new IgniteTradingError('x', 'NOT_FOUND', 404), false)).toBe('down');
+    // status 0 is our own local refusal, not something the venue said.
+    expect(classifyReachFailure(new IgniteTradingError('x', 'INVALID_ORDER', 0), false)).toBe('down');
+  });
+
+  it('reports a rate limit and a pause as down, not as unreachable', () => {
+    expect(classifyReachFailure(new IgniteUnavailable('x', 'RATE_LIMITED', 30), false)).toBe('down');
+    expect(classifyReachFailure(new IgniteUnavailable('x', 'SERVER_ERROR'), false)).toBe('down');
+    expect(classifyReachFailure(new Error('something else'), false)).toBe('down');
+  });
+});
+
 describe('wording', () => {
+  /* Each of these reaches the user as a different situation: a region they
+     cannot trade from, a venue asking them to slow down, a pause, and a
+     hold only Ignite can lift. Collapsing any pair of them into one
+     sentence would leave someone retrying something that cannot work. */
+  it('keeps 451, 429, 503 and a custody hold apart', () => {
+    const geo = describeIgniteError(new IgniteUnavailable('no', 'RESTRICTED_JURISDICTION'));
+    const busy = describeIgniteError(new IgniteUnavailable('no', 'RATE_LIMITED', 30));
+    const paused = describeTradingError(new IgniteTradingError('x', 'SERVICE_UNAVAILABLE', 503));
+    const hold = describeTradingError(new IgniteTradingError('x', 'CUSTODY_HOLD', 400));
+
+    expect(geo).toMatch(/not available in this location/);
+    expect(busy).toMatch(/try again in 30s/);
+    expect(paused).toMatch(/paused trading/);
+    expect(hold).toMatch(/custody hold/);
+    expect(new Set([geo, busy, paused, hold]).size).toBe(4);
+  });
+
+  it('names a 503 with no code in the body as a pause, not a bare status', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({}, 503));
+    const err = await placeIgniteOrder(
+      { market: 'LAX_USDC', side: 'buy', type: 'limit', size: '10', price: '1', clientOrderId: 'k' },
+      MARKET,
+      { session: SESSION, fetchImpl: fetchImpl as never },
+    ).catch((e: unknown) => e);
+    expect((err as IgniteTradingError).code).toBe('SERVICE_UNAVAILABLE');
+    expect(describeTradingError(err)).toMatch(/paused trading/);
+  });
+
+  it('gives every login refusal its own sentence', () => {
+    const codes = [
+      'signature_mismatch', 'address_mismatch', 'message_expired', 'nonce_expired',
+      'nonce_invalid', 'nonce_missing', 'malformed_message', 'domain_mismatch',
+    ];
+    const said = codes.map(c => describeTradingError(new IgniteTradingError('x', c, 401)));
+    for (const sentence of said) expect(sentence.length).toBeGreaterThan(10);
+    // The two that are our bug, not the user's, say so.
+    expect(describeTradingError(new IgniteTradingError('x', 'domain_mismatch', 401))).toMatch(/bug in the wallet/);
+    expect(describeTradingError(new IgniteTradingError('x', 'malformed_message', 401))).toMatch(/bug in the wallet/);
+    // And the expiry pair tells the user the one thing that helps.
+    expect(describeTradingError(new IgniteTradingError('x', 'nonce_expired', 401))).toMatch(/Try again/);
+  });
+
   it('explains the LAX provenance refusal in terms a user can act on', () => {
     const msg = describeTradingError(new IgniteTradingError('no', 'LAX_PROVENANCE_REQUIRED', 400));
     expect(msg).toContain('came from somewhere else');

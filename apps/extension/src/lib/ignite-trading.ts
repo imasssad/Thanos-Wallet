@@ -10,8 +10,9 @@
  *
  * api.ignite.trade sends no CORS headers of its own, which stops a web page
  * dead; an extension page with host permissions is not bound by CORS, so
- * nothing needs arranging here. Unlike the web app, this build can trade
- * today.
+ * nothing needs arranging here on the transport. Whether Ignite accepts a
+ * sign-in from this build has not been exercised against the live venue yet
+ * — the screens say what they know and nothing more.
  *
  * The session token lives in memory only. It is a bearer for a custodial
  * account, and chrome.storage would outlive the unlocked wallet.
@@ -25,10 +26,12 @@ import {
   fetchIgniteMarkets,
   fetchIgniteOrders,
   fetchIgnitePortfolio,
+  classifyReachFailure,
   isSessionLive,
   placeIgniteOrder,
   signInToIgnite,
   type IgniteMarket,
+  type IgniteReachVerdict,
   type IgniteOrder,
   type IgniteOrderResult,
   type IgnitePortfolio,
@@ -89,49 +92,83 @@ export function useIgniteSession(): IgniteSession | null {
 
 /* ───────────────────────────── reachability ───────────────────────────── */
 
-export type IgniteReach =
-  /** Still finding out. */
-  | 'probing'
-  /** The browser reached Ignite and may trade. */
-  | 'ok'
-  /** Ignite answered, and this location may not trade. */
-  | 'restricted'
-  /** The browser could not reach Ignite at all — almost always because
-   *  api.ignite.trade sends no access-control-allow-origin for this host. */
-  | 'blocked'
-  /** Ignite is reachable but unwell. */
-  | 'down';
+/**
+ * What this client knows about reaching Ignite, plus the state it is in
+ * before it knows. The verdicts themselves are sdk-core's, so every client
+ * draws the same distinctions — above all between a region block and a
+ * reply the caller was not allowed to read.
+ */
+export type IgniteReach = IgniteReachVerdict | 'probing';
+
+export interface ReachState {
+  readonly reach: IgniteReach;
+  readonly markets: readonly IgniteMarket[];
+  /** The venue's own reason, where it gave one worth showing. */
+  readonly message: string | null;
+}
 
 /**
- * Whether this browser can talk to the trading API at all.
+ * Did ANYTHING answer at that URL?
+ *
+ * A no-cors request resolves opaquely as long as the response came back, so
+ * a success here after a failed read means the browser refused to show us a
+ * reply that exists — a CORS wall, not a dead network. It deliberately
+ * cannot tell us the status: an opaque 451 and an opaque 200 look the same,
+ * which is exactly why this only separates "unreadable" from "unreachable".
+ */
+async function anythingAnswered(url: string): Promise<boolean> {
+  try {
+    await fetch(url, { mode: 'no-cors', cache: 'no-store' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether this machine can talk to the trading API at all.
  *
  * A single unauthenticated GET is enough: a 401 still proves the request
- * left the browser and came back, which is the thing in doubt.
+ * left and came back, which is the thing in doubt. A 429 is honoured rather
+ * than hammered — the probe waits out Retry-After before trying again.
  */
-export function useIgniteReach(enabled: boolean): { reach: IgniteReach; markets: readonly IgniteMarket[] } {
-  const [reach, setReach] = useState<IgniteReach>(enabled ? 'probing' : 'blocked');
-  const [markets, setMarkets] = useState<readonly IgniteMarket[]>([]);
+export function useIgniteReach(enabled: boolean): ReachState {
+  const [state, setState] = useState<ReachState>({
+    reach: enabled ? 'probing' : 'offline', markets: [], message: null,
+  });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
     void fetchIgniteMarkets({ apiBase: TRADING_BASE, timeoutMs: 8000 })
-      .then(m => { if (!cancelled) { setMarkets(m); setReach('ok'); } })
-      .catch((e: unknown) => {
+      .then(markets => { if (!cancelled) setState({ reach: 'ok', markets, message: null }); })
+      .then(undefined, async (e: unknown) => {
         if (cancelled) return;
-        if (e instanceof IgniteUnavailable) {
-          setReach(e.code === 'RESTRICTED_JURISDICTION' ? 'restricted'
-            : e.code === 'NETWORK' || e.code === 'TIMEOUT' ? 'blocked' : 'down');
+        const message = describeIgniteFailure(e);
+        if (e instanceof IgniteUnavailable && e.code === 'RATE_LIMITED') {
+          setState({ reach: 'down', markets: [], message });
+          // Back off for exactly as long as Ignite asked, then try once
+          // more. Capped so a silly Retry-After cannot park the screen.
+          const wait = Math.min(Math.max(e.retryAfterSeconds ?? 30, 1), 120);
+          timer = setTimeout(() => { if (!cancelled) setAttempt(n => n + 1); }, wait * 1000);
           return;
         }
-        // 401/403 are answers: the venue is reachable, it just wants a session.
-        if (e instanceof IgniteTradingError) { setReach(e.status === 0 ? 'down' : 'ok'); return; }
-        setReach('down');
+        // Only a browser can ask the second question, and only when the
+        // first failure was a dead read rather than a refusal.
+        const unreadable = e instanceof IgniteUnavailable && (e.code === 'NETWORK' || e.code === 'TIMEOUT');
+        const answered = unreadable ? await anythingAnswered(`${TRADING_BASE}/v1/markets`) : false;
+        if (cancelled) return;
+        const reach = classifyReachFailure(e, answered);
+        setState({ reach, markets: [], message: reach === 'cors' || reach === 'offline' ? null : message });
       });
-    return () => { cancelled = true; };
-  }, [enabled]);
 
-  return { reach, markets };
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
+  }, [enabled, attempt]);
+
+  return state;
 }
 
 /* ───────────────────────────── sign-in ───────────────────────────── */
@@ -159,11 +196,10 @@ export function useIgniteSignIn(evmAddress: string | null | undefined): SignInSt
     setError(null);
     try {
       const session = await signInToIgnite({
+        // The domain and URI come from sdk-core: Ignite's verifier only
+        // accepts its own host on line 1, and naming the wallet there is
+        // what domain_mismatch means.
         address: evmAddress,
-        // A popup's own origin is chrome-extension://<id>, which is not a
-        // domain Ignite can check, so the wallet names itself here instead.
-        domain: 'thanos.fi',
-        uri: 'https://thanos.fi',
         chainId: SIWE_CHAIN_ID,
         // The offscreen signer takes hex and signs those exact bytes, so
         // the UTF-8 of the EIP-4361 text is hexlified on the way in — the
