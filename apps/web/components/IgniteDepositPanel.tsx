@@ -7,17 +7,21 @@
  * name the right address, chain, token and minimum, and to refuse where the
  * published rail does not describe a transfer anyone could actually make.
  *
- * It deliberately does not send anything. The amounts here leave the
- * wallet's custody for good, the address comes from a remote config, and
- * the one case we know is ambiguous (LAX on Lithosphere) is exactly the one
- * a wallet should not improvise around. The user sends from the Send screen
- * with the address in front of them.
+ * It can also send the deposit, which is the only place in this work where
+ * the wallet moves funds to an address that came from a remote config. That
+ * path is deliberately narrow: only a route Ignite described completely, on
+ * a chain this wallet can sign for, above the published minimum, and only
+ * after a confirmation step showing the address, the chain and the account
+ * being credited. The refusals live in lib/ignite-deposit-send.ts.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   IGNITE_WITHDRAWALS_UNSUPPORTED, depositAmountProblems,
   depositableSymbols, useDepositRoutes, useIgniteEscrow,
 } from '../lib/ignite-escrow';
+import {
+  chainSupport, depositSendProblems, useDepositSend, useSenderAddress,
+} from '../lib/ignite-deposit-send';
 
 function Row({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
   return (
@@ -57,10 +61,17 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
   const { rails, answerFor } = useDepositRoutes(config, symbol);
   const [chainId, setChainId] = useState<number | null>(null);
   const [amount, setAmount] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const sender = useSenderAddress();
+  const { busy, error: sendError, result, confirmed, send, reset } = useDepositSend();
 
   useEffect(() => {
     if (symbols.length && !symbols.includes(symbol)) setSymbol(symbols[0]);
   }, [symbols]);
+
+  // Changing the asset, chain or amount invalidates whatever was about to
+  // be confirmed: the confirmation names a specific transfer.
+  useEffect(() => { setConfirming(false); reset(); }, [symbol, chainId, amount, reset]);
 
   // Prefer a chain that can actually take it: the first rail whose config
   // describes a transfer, rather than simply the first listed.
@@ -86,6 +97,11 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
   const answer = chainId === null ? null : answerFor(chainId);
   const target = answer?.ok ? answer.target : null;
   const problems = target && amount.trim() ? depositAmountProblems(amount.trim(), target) : [];
+  const support = chainSupport(target);
+  const sendProblems = target ? depositSendProblems(target, amount) : ['Pick a route Ignite can take.'];
+  /** What stops the send that the amount checks above have not already
+   *  said. Repeating a sentence twice on one screen reads as two faults. */
+  const sendBlockers = sendProblems.filter(p => !problems.includes(p));
 
   return (
     <div style={{ marginTop: 14 }}>
@@ -180,17 +196,101 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
             )}
           </div>
 
+          {/* Sending it from here. The button is only offered for a route
+              this wallet can actually sign, and never without the
+              confirmation below it. */}
+          {!result && (sendProblems.length === 0 ? (
+            confirming ? (
+              <div style={{
+                marginTop: 12, padding: '10px 12px', borderRadius: 10,
+                background: 'var(--bg-elevated)', border: '1px solid var(--amber, #fbbf24)',
+                fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5,
+              }}>
+                <strong style={{ color: 'var(--text-primary)' }}>
+                  Send {amount.trim()} {target.symbol} to Ignite on {support?.name ?? target.chain}?
+                </strong>
+                <div style={{ marginTop: 6, wordBreak: 'break-all' }}>
+                  To <span style={{ fontFamily: 'var(--font-mono, monospace)', color: 'var(--text-primary)' }}>{target.escrowAddress}</span>
+                  {' '}— Ignite’s escrow, not an address of yours.
+                </div>
+                <div style={{ marginTop: 4, wordBreak: 'break-all' }}>
+                  From{' '}
+                  <span style={{ fontFamily: 'var(--font-mono, monospace)', color: 'var(--text-primary)' }}>
+                    {sender ?? 'this wallet’s active account'}
+                  </span>
+                  {' '}— Ignite credits the account that sends, so this must be the account you sign in with.
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  This leaves self-custody. Once it arrives, only Ignite can move it, and the wallet
+                  cannot withdraw it: {IGNITE_WITHDRAWALS_UNSUPPORTED}
+                </div>
+                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ flex: 1 }}
+                    disabled={busy}
+                    onClick={() => { void send(target, amount.trim()); }}
+                  >{busy ? 'Sending…' : 'Send deposit'}</button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ flex: 1 }}
+                    disabled={busy}
+                    onClick={() => setConfirming(false)}
+                  >Back</button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ marginTop: 12, width: '100%' }}
+                onClick={() => setConfirming(true)}
+              >Send {amount.trim()} {target.symbol} from this wallet</button>
+            )
+          ) : (
+            amount.trim() !== '' && sendBlockers.length > 0 && (
+              <div style={{ marginTop: 12, fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                {sendBlockers[0]}
+              </div>
+            )
+          ))}
+
+          {sendError && (
+            <div style={{ marginTop: 8, fontSize: 12, color: 'var(--red, #f87171)', lineHeight: 1.5 }}>{sendError}</div>
+          )}
+
+          {result && (
+            <div style={{
+              marginTop: 12, padding: '10px 12px', borderRadius: 10,
+              background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)',
+              fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5,
+            }}>
+              <strong style={{ color: confirmed ? 'var(--green, #10b981)' : 'var(--text-primary)' }}>
+                {confirmed ? 'Deposit sent and confirmed on-chain.' : 'Deposit sent.'}
+              </strong>
+              <div style={{ marginTop: 4, wordBreak: 'break-all' }}>
+                {result.explorerUrl
+                  ? <a href={result.explorerUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--blue, #3b7af7)' }}>{result.hash}</a>
+                  : result.hash}
+              </div>
+              <div style={{ marginTop: 4 }}>
+                Ignite credits it after {target.confirmations} confirmations. It will appear in your
+                Ignite balance, not in this wallet.
+              </div>
+            </div>
+          )}
+
           <div style={{
             marginTop: 12, padding: '10px 12px', borderRadius: 10,
             background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)',
             fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5,
           }}>
-            <strong style={{ color: 'var(--text-primary)' }}>Send it yourself, from the Send screen.</strong>
+            <strong style={{ color: 'var(--text-primary)' }}>Send {target.symbol} on {target.chain} and nothing else.</strong>
             <div style={{ marginTop: 4 }}>
-              The wallet does not send deposits for you: this address belongs to Ignite, and once
-              funds arrive they are in Ignite’s custody, not yours. Send {target.symbol} on{' '}
-              {target.chain} and nothing else — another asset, or the right asset on another chain,
-              is lost.
+              This address belongs to Ignite. Another asset, or the right asset on another chain, is
+              lost — and once funds arrive they are in Ignite’s custody, not yours.
             </div>
             <div style={{ marginTop: 4 }}>{IGNITE_WITHDRAWALS_UNSUPPORTED}</div>
           </div>
