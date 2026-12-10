@@ -6,11 +6,12 @@
  * name the right address, chain, token and minimum, and to refuse where the
  * published rail does not describe a transfer anyone could actually make.
  *
- * It deliberately does not send anything. The amounts here leave the
- * wallet's custody for good, the address comes from a remote config, and
- * the one case we know is ambiguous (LAX on Lithosphere) is exactly the one
- * a wallet should not improvise around. The user sends from the Send screen
- * with the address in front of them.
+ * It can also send the deposit, which is the only place in this work where
+ * the wallet moves funds to an address that came from a remote config. That
+ * path is deliberately narrow: only a route Ignite described completely, on
+ * a chain this wallet can sign for, above the published minimum, and only
+ * after a confirmation step showing the address, the chain and the account
+ * being credited. The refusals live in src/lib/ignite-deposit-send.ts.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { CoinSelect } from './CoinSelect';
@@ -279,12 +280,9 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
             background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)',
             fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.5,
           }}>
-            <strong style={{ color: 'var(--text-primary)' }}>Send it yourself, from the Send screen.</strong>
+            <strong style={{ color: 'var(--text-primary)' }}>Send {target.symbol} on {target.chain} and nothing else.</strong>
             <div style={{ marginTop: 4 }}>
-              The wallet does not send deposits for you: this address belongs to Ignite, and once
-              funds arrive they are in Ignite’s custody, not yours. Send {target.symbol} on{' '}
-              {target.chain} and nothing else — another asset, or the right asset on another chain,
-              is lost.
+              Another asset, or another chain, is lost. Arriving funds are in Ignite’s custody.
             </div>
             <div style={{ marginTop: 4 }}>{IGNITE_WITHDRAWALS_UNSUPPORTED}</div>
           </div>

@@ -6,11 +6,12 @@
  * name the right address, chain, token and minimum, and to refuse where the
  * published rail does not describe a transfer anyone could actually make.
  *
- * It deliberately does not send anything. The amounts here leave the
- * wallet's custody for good, the address comes from a remote config, and
- * the one case we know is ambiguous (LAX on Lithosphere) is exactly the one
- * a wallet should not improvise around. The user sends from the Send screen
- * with the address in front of them.
+ * It can also send the deposit, which is the only place in this work where
+ * the wallet moves funds to an address that came from a remote config. That
+ * path is deliberately narrow: only a route Ignite described completely, on
+ * a chain this wallet can sign for, above the published minimum, and only
+ * after a confirmation step showing the address, the chain and the account
+ * being credited. The refusals live in ignite-deposit-send.ts.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -142,13 +143,10 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
           background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.3)',
           color: 'var(--text-secondary)',
         }}>
-          <strong style={{ color: 'var(--amber, #fbbf24)' }}>The wallet can’t set this deposit up.</strong>
+          <strong style={{ color: 'var(--amber, #fbbf24)' }}>Can’t set this deposit up.</strong>
           <div style={{ marginTop: 4 }}>{answer.refusal.reason}</div>
           {answer.refusal.code === 'NO_TOKEN_ADDRESS' && (
-            <div style={{ marginTop: 4 }}>
-              Don’t send it by hand either: a transfer the venue cannot match to a deposit is not
-              refunded by anything the wallet controls.
-            </div>
+            <div style={{ marginTop: 4 }}>Don’t send it by hand — nothing refunds a deposit the venue can’t match.</div>
           )}
         </div>
       )}
@@ -190,7 +188,7 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
             ))}
             {amount.trim() && problems.length === 0 && (
               <div style={{ marginTop: 6, fontSize: 12, color: 'var(--green, #10b981)' }}>
-                That meets Ignite’s minimum for this route.
+                Meets Ignite’s minimum.
               </div>
             )}
           </div>
@@ -210,16 +208,15 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
                 </strong>
                 <div style={{ marginTop: 6, wordBreak: 'break-all' }}>
                   To <span style={{ fontFamily: 'var(--font-mono, monospace)', color: 'var(--text-primary)' }}>{target.escrowAddress}</span>
-                  {' '}— Ignite’s escrow, not an address of yours.
+                  {' '}— Ignite’s escrow, not yours.
                 </div>
                 <div style={{ marginTop: 4, wordBreak: 'break-all' }}>
-                  From{' '}
-                  <span style={{ color: 'var(--text-primary)' }}>this wallet’s active account</span>
-                  {' '}— Ignite credits the account that sends, so this must be the account you sign in with.
+                  From <span style={{ color: 'var(--text-primary)' }}>this wallet’s active account</span>
+                  {' '}— Ignite credits the sender, so sign in with this one.
                 </div>
                 <div style={{ marginTop: 4 }}>
-                  This leaves self-custody. Once it arrives, only Ignite can move it, and the wallet
-                  cannot withdraw it: {IGNITE_WITHDRAWALS_UNSUPPORTED}
+                  This leaves self-custody — only Ignite can move it afterwards, and the wallet
+                  can’t withdraw it.
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                   <button
@@ -273,8 +270,7 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
                   : result.hash}
               </div>
               <div style={{ marginTop: 4 }}>
-                Ignite credits it after {target.confirmations} confirmations. It will appear in your
-                Ignite balance, not in this wallet.
+                Credited after {target.confirmations} confirmations, into your Ignite balance.
               </div>
             </div>
           )}
@@ -284,12 +280,9 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
             background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)',
             fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5,
           }}>
-            <strong style={{ color: 'var(--text-primary)' }}>Send it yourself, from the Send screen.</strong>
+            <strong style={{ color: 'var(--text-primary)' }}>Send {target.symbol} on {target.chain} and nothing else.</strong>
             <div style={{ marginTop: 4 }}>
-              The wallet does not send deposits for you: this address belongs to Ignite, and once
-              funds arrive they are in Ignite’s custody, not yours. Send {target.symbol} on{' '}
-              {target.chain} and nothing else — another asset, or the right asset on another chain,
-              is lost.
+              Another asset, or another chain, is lost. Arriving funds are in Ignite’s custody.
             </div>
             <div style={{ marginTop: 4 }}>{IGNITE_WITHDRAWALS_UNSUPPORTED}</div>
           </div>

@@ -6638,7 +6638,7 @@ function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }) {
           backgroundColor: 'rgba(234,179,8,0.08)', borderWidth: 1, borderColor: 'rgba(234,179,8,0.3)',
           borderRadius: 12, padding: 12, gap: 4,
         }}>
-          <Text style={{ color: C.yellow, fontSize: 12, fontWeight: '700' }}>The wallet can’t set this deposit up.</Text>
+          <Text style={{ color: C.yellow, fontSize: 12, fontWeight: '700' }}>Can’t set this deposit up.</Text>
           <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>{answer.refusal.reason}</Text>
           {answer.refusal.code === 'NO_TOKEN_ADDRESS' && (
             <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
@@ -6687,15 +6687,15 @@ function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }) {
                   Send {amount.trim()} {target.symbol} to Ignite on {support?.name ?? target.chain}?
                 </Text>
                 <Text selectable style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
-                  To {target.escrowAddress} — Ignite’s escrow, not an address of yours.
+                  To {target.escrowAddress} — Ignite’s escrow, not yours.
                 </Text>
                 <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
-                  From this wallet’s active account — Ignite credits the account that sends, so this
-                  must be the account you sign in with.
+                  From this wallet’s active account — Ignite credits the sender, so sign in with
+                  this one.
                 </Text>
                 <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
-                  This leaves self-custody. Once it arrives, only Ignite can move it, and the wallet
-                  cannot withdraw it: {IGNITE_WITHDRAWALS_UNSUPPORTED}
+                  This leaves self-custody — only Ignite can move it afterwards, and the wallet
+                  can’t withdraw it.
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
                   <Pressable
@@ -6743,8 +6743,7 @@ function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }) {
               <Text style={{ color: C.textPrimary, fontSize: 12, fontWeight: '700' }}>Deposit sent.</Text>
               <Text selectable style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>{result.hash}</Text>
               <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
-                Ignite credits it after {target.confirmations} confirmations. It will appear in your
-                Ignite balance, not in this wallet.
+                Credited after {target.confirmations} confirmations, into your Ignite balance.
               </Text>
             </View>
           )}
@@ -6757,8 +6756,7 @@ function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }) {
               Send {target.symbol} on {target.chain} and nothing else.
             </Text>
             <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
-              This address belongs to Ignite. Another asset, or the right asset on another chain, is
-              lost — and once funds arrive they are in Ignite’s custody, not yours.
+              Another asset, or another chain, is lost. Arriving funds are in Ignite’s custody.
             </Text>
             <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>{IGNITE_WITHDRAWALS_UNSUPPORTED}</Text>
           </View>
@@ -6839,10 +6837,9 @@ function IgniteTradePanel({ route, quote, amount, markets }: {
       <Card>
         <Text style={{ color: C.textPrimary, fontSize: 13, fontWeight: '700' }}>Trading on Ignite</Text>
         <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
-          Signing in proves this wallet owns the Ignite account. You will be asked to sign a message
-          that begins <Text style={{ color: C.textPrimary, fontWeight: '700' }}>“ignite.trade wants you
-          to sign in”</Text> — that is Ignite’s own site name, which their server requires. It is a
-          message, not a transaction: nothing is sent and nothing moves.
+          You’ll sign a message saying <Text style={{ color: C.textPrimary, fontWeight: '700' }}>“ignite.trade
+          wants you to sign in”</Text> — their site name, which they require. A message, not a
+          transaction: nothing moves.
         </Text>
         <View style={{ flexDirection: 'row', marginTop: 8 }}>
           <Button
@@ -6887,8 +6884,8 @@ function IgniteTradePanel({ route, quote, amount, markets }: {
       {laxIsTheSpend && (
         <Text style={{ fontSize: 12, lineHeight: 17, marginTop: 6, color: laxSpendable ? C.textSecondary : C.yellow }}>
           {laxSpendable
-            ? `${forDisplay(laxSpendable.available)} LAX in your Ignite account is traceable to this market’s contract and can be traded.`
-            : `Ignite is holding no LAX it can trace to this market’s own contract, so it will refuse to trade${laxStranded.length ? ' the LAX it does hold for you' : ''}.`}
+            ? `${forDisplay(laxSpendable.available)} LAX traceable to this market’s contract — tradable.`
+            : `Ignite holds no LAX traceable to this market’s contract, so it will refuse to trade${laxStranded.length ? ' the LAX it does hold' : ''}.`}
         </Text>
       )}
 
@@ -6906,7 +6903,7 @@ function IgniteTradePanel({ route, quote, amount, markets }: {
           </Text>
           <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
             {quote
-              ? `About ${forDisplay(quote.receive)} ${route?.to} at the book’s current prices. A market order takes what is there when it lands, which may differ.`
+              ? `About ${forDisplay(quote.receive)} ${route?.to} at current prices. A market order takes what’s there when it lands.`
               : 'There is no live price for this amount right now.'}
           </Text>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
@@ -7085,6 +7082,14 @@ function IgniteSwapPanel() {
         </View>
       </View>
 
+      {/* One entry is normal rather than broken: most of Ignite's book is
+          paired against LAX, so plenty of assets have exactly one market. */}
+      {toOptions.length === 1 && (
+        <Text style={{ color: C.textMuted, fontSize: 12, paddingHorizontal: 4 }}>
+          Ignite’s only {from} market.
+        </Text>
+      )}
+
       {error && <Text style={{ color: C.red, fontSize: 12, lineHeight: 17 }}>{error}</Text>}
 
       {quote && (
@@ -7099,7 +7104,7 @@ function IgniteSwapPanel() {
           <Row label="Book levels used" value={String(quote.levels)} muted/>
           {!quote.complete && (
             <Text style={{ color: C.yellow, fontSize: 12, lineHeight: 17, marginTop: 6 }}>
-              This book is thin: only {forDisplay(quote.spend)} {from} of your amount would fill at these prices.
+              Thin book — only {forDisplay(quote.spend)} {from} would fill at these prices.
             </Text>
           )}
         </View>
@@ -7115,20 +7120,20 @@ function IgniteSwapPanel() {
           <Text style={{ color: C.textPrimary, fontSize: 12, fontWeight: '700', lineHeight: 17 }}>
             {!IGNITE_TRADING_ENABLED ? 'Prices are live from Ignite. Trading is off in this build.'
               : reach === 'restricted' ? 'Prices are live from Ignite. Trading isn’t available in your region.'
-                : reach === 'offline' ? 'Prices are live from Ignite. The wallet can’t reach its trading API from this device.'
+                : reach === 'offline' ? 'Prices are live from Ignite. The wallet can’t reach its trading API.'
                   : reach === 'down' ? 'Prices are live from Ignite. Its trading API isn’t accepting orders right now.'
                     : 'Prices are live from Ignite.'}
           </Text>
           <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
             {!IGNITE_TRADING_ENABLED
-              ? 'This build shows prices only. Ignite is an order book that holds funds while they trade.'
+              ? 'This build shows prices only. Ignite holds funds while they trade.'
               : reach === 'restricted'
-                ? 'Ignite decides where it may be used from your own connection, and it has declined this one. Prices stay visible.'
+                ? 'Ignite declined this connection. Prices stay visible.'
                 : reach === 'down'
-                  ? (reachMessage ?? 'Ignite answered, but not with something the wallet can trade against.')
+                  ? (reachMessage ?? 'Ignite answered, but not with anything tradable.')
                   : reach === 'offline'
-                    ? 'Nothing answered at api.ignite.trade. Check the connection and reopen this screen.'
-                    : 'Ignite is an order book that holds funds while they trade: trading there means depositing into Ignite’s custody first, and withdrawing afterwards.'}
+                    ? 'Nothing answered at api.ignite.trade.'
+                    : 'Ignite holds funds while they trade — deposit into its custody first.'}
           </Text>
         </View>
       )}

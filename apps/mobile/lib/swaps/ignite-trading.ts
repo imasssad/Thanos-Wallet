@@ -857,9 +857,9 @@ export function describeTradingError(e: unknown): string {
       case 'FORBIDDEN': return 'Ignite would not allow this account to trade.';
       case 'INSUFFICIENT_BALANCE': return 'Not enough balance in your Ignite account for this order.';
       case 'LAX_PROVENANCE_REQUIRED':
-        return 'Ignite will only trade LAX it can trace to this market’s own contract. The LAX in your Ignite account came from somewhere else.';
+        return 'Ignite only trades LAX traceable to this market’s contract. Yours came from somewhere else.';
       case 'CUSTODY_HOLD':
-        return 'Ignite has placed a custody hold on this account, so it will not release funds for an order. Only Ignite can lift it — contact their support.';
+        return 'Ignite has placed a custody hold on this account. Only Ignite can lift it — contact their support.';
       case 'SETTLEMENT_FAILED': return 'Ignite accepted the order but could not settle it.';
       case 'MARKET_NOT_TRADING':
       case 'MARKET_PRE_OPEN': return 'This market is not trading right now.';
@@ -876,24 +876,24 @@ export function describeTradingError(e: unknown): string {
       case 'ORDER_NOT_FOUND': return 'That order is no longer open.';
       case 'OPERATIONAL_PAUSED':
       case 'SERVICE_UNAVAILABLE':
-        return 'Ignite has paused trading. Nothing was placed — try again later.';
+        return 'Ignite has paused trading. Nothing was placed.';
       case 'STALE_TERMS_VERSION': return 'Ignite has new terms to accept before trading.';
       // The 401s from /api/auth/verify. Each says what the user can do,
       // because "sign-in failed" leaves them pressing the same button.
       case 'signature_mismatch':
-        return 'That signature did not match this wallet. Make sure the right account is selected and try again.';
+        return 'That signature did not match this wallet. Check the account and try again.';
       case 'address_mismatch':
-        return 'The message was signed by a different account than the one it names. Try signing in again.';
+        return 'A different account signed the message than the one it names. Try again.';
       case 'message_expired':
       case 'nonce_expired':
-        return 'The sign-in took longer than five minutes and expired. Try again.';
+        return 'The sign-in expired after five minutes. Try again.';
       case 'nonce_invalid':
       case 'nonce_missing':
-        return 'That sign-in code was already used or has been replaced. Try again.';
+        return 'That sign-in code was used or replaced. Try again.';
       case 'malformed_message':
-        return 'Ignite could not read the sign-in message. This is a bug in the wallet, not something you can fix — please report it.';
+        return 'Ignite could not read the sign-in message. That is a bug in the wallet — please report it.';
       case 'domain_mismatch':
-        return 'Ignite rejected the sign-in message because of the site name it carries. This is a bug in the wallet, not something you can fix — please report it.';
+        return 'Ignite rejected the site name in the sign-in message. That is a bug in the wallet — please report it.';
       case 'INVALID_ORDER':
       case 'VALIDATION_ERROR':
       case 'BAD_REQUEST': return e.detail || e.message;

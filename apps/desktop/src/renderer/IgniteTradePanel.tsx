@@ -61,10 +61,9 @@ export function IgniteTradePanel({ route, quote, amount, markets }: {
       <div style={CARD}>
         <strong style={{ color: 'var(--text-primary)' }}>Trading on Ignite</strong>
         <div style={{ marginTop: 4 }}>
-          Signing in proves this wallet owns the Ignite account. You will be asked to sign a
-          message that begins <strong style={{ color: 'var(--text-primary)' }}>“ignite.trade wants
-          you to sign in”</strong> — that is Ignite’s own site name, which their server requires.
-          It is a message, not a transaction: nothing is sent and nothing moves.
+          You’ll sign a message saying <strong style={{ color: 'var(--text-primary)' }}>“ignite.trade
+          wants you to sign in”</strong> — their site name, which they require. A message, not a
+          transaction: nothing moves.
         </div>
         <button
           type="button"
@@ -121,12 +120,12 @@ export function IgniteTradePanel({ route, quote, amount, markets }: {
         <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.5 }}>
           {laxSpendable ? (
             <span style={{ color: 'var(--text-secondary)' }}>
-              {forDisplay(laxSpendable.available)} LAX in your Ignite account is traceable to this market’s contract and can be traded.
+              {forDisplay(laxSpendable.available)} LAX traceable to this market’s contract — tradable.
             </span>
           ) : (
             <span style={{ color: 'var(--amber, #fbbf24)' }}>
-              Ignite is holding no LAX it can trace to this market’s own contract, so it will refuse to
-              trade{laxStranded.length ? ' the LAX it does hold for you' : ''}.
+              Ignite holds no LAX traceable to this market’s contract, so it will refuse to
+              trade{laxStranded.length ? ' the LAX it does hold' : ''}.
             </span>
           )}
         </div>
@@ -147,8 +146,8 @@ export function IgniteTradePanel({ route, quote, amount, markets }: {
             </div>
             <div style={{ marginTop: 4 }}>
               {quote
-                ? `About ${forDisplay(quote.receive)} ${route?.to} at the book’s current prices. A market order takes what is there when it lands, which may differ.`
-                : 'There is no live price for this amount right now.'}
+                ? `About ${forDisplay(quote.receive)} ${route?.to} at current prices. A market order takes what’s there when it lands.`
+                : 'No live price for this amount.'}
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
               <button

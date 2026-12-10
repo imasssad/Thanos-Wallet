@@ -137,6 +137,14 @@ export function IgniteSwapPanel() {
         </div>
       </div>
 
+      {/* One entry is normal rather than broken: most of Ignite's book is
+          paired against LAX, so plenty of assets have exactly one market. */}
+      {toOptions.length === 1 && (
+        <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-muted)' }}>
+          Ignite’s only {from} market.
+        </div>
+      )}
+
       {error && (
         <div style={{ marginTop: 12, fontSize: 12, color: 'var(--red, #f87171)', lineHeight: 1.5 }}>{error}</div>
       )}
@@ -155,7 +163,7 @@ export function IgniteSwapPanel() {
           <Row label="Book levels used" muted>{quote.levels}</Row>
           {!quote.complete && (
             <div style={{ marginTop: 8, fontSize: 12, color: 'var(--amber, #fbbf24)', lineHeight: 1.5 }}>
-              This book is thin: only {forDisplay(quote.spend)} {from} of your amount would fill at these prices.
+              Thin book — only {forDisplay(quote.spend)} {from} would fill at these prices.
             </div>
           )}
         </div>
@@ -175,25 +183,24 @@ export function IgniteSwapPanel() {
         }}>
           <strong style={{ color: 'var(--text-primary)' }}>{
             reach === 'restricted' ? 'Prices are live from Ignite. Trading isn’t available in your region.'
-              : reach === 'offline' ? 'Prices are live from Ignite. The wallet can’t reach its trading API from this device.'
+              : reach === 'offline' ? 'Prices are live from Ignite. The wallet can’t reach its trading API.'
               : reach === 'down' ? 'Prices are live from Ignite. Its trading API isn’t accepting orders right now.'
               : reach === 'probing' ? 'Prices are live from Ignite.'
               : 'Prices are live from Ignite. Trading isn’t open in this browser yet.'
           }</strong>
           <div style={{ marginTop: 4 }}>
             {reach === 'restricted'
-              ? 'Ignite decides where it may be used from your own connection, and it has declined this one. Prices stay visible.'
+              ? 'Ignite declined this connection. Prices stay visible.'
               : reach === 'down'
-                ? (reachMessage ?? 'Ignite answered, but not with something the wallet can trade against.')
+                ? (reachMessage ?? 'Ignite answered, but not with anything tradable.')
                 : reach === 'offline'
-                  ? 'Nothing answered at api.ignite.trade. Check the connection and reopen this screen.'
+                  ? 'Nothing answered at api.ignite.trade.'
                   : reach === 'probing'
-                    ? 'Checking whether Ignite will accept trades from this browser…'
-                    : 'Ignite’s trading API does not accept requests from a web page on this domain, so the wallet cannot sign in from here. It also means the wallet cannot tell from a browser whether your region would be allowed.'}
+                    ? 'Checking whether Ignite accepts trades from this browser…'
+                    : 'Ignite’s trading API refuses browser requests from this domain, so the wallet can’t sign in here — or tell whether your region would be allowed.'}
           </div>
           <div style={{ marginTop: 4 }}>
-            Ignite is an order book that holds funds while they trade: trading there means depositing
-            into Ignite’s custody first, and withdrawing afterwards.
+            Ignite holds funds while they trade — deposit into its custody first.
           </div>
         </div>
       )}
