@@ -3,25 +3,46 @@
  *
  * A detached copy of @thanos/sdk-core's tokens/pricing.ts — kept local
  * because EAS Cloud builds can't resolve workspace packages (same as
- * api-client.ts / indexer.ts).
+ * api-client.ts / indexer.ts). The Ignite half is not copied by hand:
+ * lib/swaps/ignite-pricing.ts is synced from the package by
+ * scripts/sync-swap-core.mjs, and CI fails if it drifts.
  *
- * HARD_PRICES are fixed by client spec; PLACEHOLDER_PRICES stand in
- * until a real oracle is wired; everything else comes from CoinGecko's
- * keyless public API. 60s in-memory cache.
+ * Ignite is the price. For any symbol Ignite trades, its live book decides
+ * the number and nothing else gets a vote — no typed-in constant (LITHO was
+ * 8.82 here), no placeholder, no CoinGecko listing. CoinGecko is left with
+ * the assets Ignite does not list. When Ignite cannot be reached the last
+ * prices it gave are served for up to STALE_LIMIT_MS, and after that the
+ * symbol is absent so the UI renders "—" rather than another venue's
+ * number wearing Ignite's label.
+ *
+ * React Native has no CORS, so this reads api.ignite.trade directly.
  */
-// Static, authoritative prices — the only two assets priced without a live
-// feed (matches apps/web: "only litho market info is static"; LAX is a peg).
-export const HARD_PRICES: Record<string, number> = {
-  LITHO: 8.82,
-  LAX:   1.0001,
-};
+import {
+  fetchIgniteUsdPrices, igniteUsdMap, igniteUsdPrices, type IgnitePrices,
+} from './swaps/ignite-pricing';
 
-// No arbitrary placeholders — anything without a CoinGecko feed renders "—".
+/** Retired — Ignite prices LITHO and LAX now. Kept empty for callers that
+ *  still import it. */
+export const HARD_PRICES: Record<string, number> = {};
+
+/** Retired alongside HARD_PRICES. */
 export const PLACEHOLDER_PRICES: Record<string, number> = {};
+
+/**
+ * Symbols Ignite is known to trade, observed live on 2026-12-10. This
+ * never supplies a price; it only stops CoinGecko supplying one when
+ * Ignite is unreachable on a cold start. Widened at runtime by whatever
+ * the last successful ticker fetch listed.
+ */
+export const IGNITE_PRICED_SYMBOLS: readonly string[] = [
+  'LAX', 'LITHO', 'JOT', 'FGPT', 'MUSA', 'IMAGE', 'TUA', 'COLLE', 'HEX', 'ONE', 'XRP',
+  'USDT', 'USDC',
+];
 
 export const COINGECKO_IDS: Record<string, string> = {
   LitBTC: 'bitcoin',
-  // No FGPT mapping — the CoinGecko id 'furgpt' no longer exists.
+  // No FGPT mapping — the CoinGecko id 'furgpt' no longer exists. Ignite
+  // trades FGPT_LAX, so it is priced from the book now.
   IMAGE:  'imagen-ai',
   COLLE:  'colle-ai',
   AGII:   'agii',       // AGII — CoinGecko-confirmed 2026-07-15
@@ -40,39 +61,76 @@ export const COINGECKO_IDS: Record<string, string> = {
 };
 
 const CACHE_TTL_MS = 60_000;
+/** How long the last prices Ignite gave stay usable when it is down. */
+const STALE_LIMIT_MS = 10 * 60_000;
+/** Same hard bound the CoinGecko call has had since the "stuck home" fix:
+ *  the portfolio load awaits prices inside a Promise.all, so no price
+ *  request may hang the screen. */
+const FETCH_TIMEOUT_MS = 6_000;
+
 let cache: { at: number; prices: Record<string, number> } | null = null;
+let lastIgnite: { at: number; prices: IgnitePrices } | null = null;
+const igniteOwned = new Set<string>(IGNITE_PRICED_SYMBOLS);
+
+/** fetch with the app's hard timeout, so a silent endpoint cannot stall
+ *  the home screen. */
+async function timedFetch(url: string): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+  return fetch(url, { headers: { accept: 'application/json' }, signal: ctrl.signal })
+    .finally(() => clearTimeout(timer));
+}
 
 /**
- * Latest USD prices for the ecosystem symbols this knows about. Cached
- * 60s. Network failure is swallowed — hard + placeholder prices are
- * still returned. A symbol with no known price is simply absent.
+ * Ignite's live prices, or the last set it gave if it is unreachable and
+ * that set is younger than STALE_LIMIT_MS. Never throws, and never returns
+ * a price that did not come from Ignite.
+ *
+ * A failure still answers with the dollar anchors: USDT and USDC are a
+ * dollar by Ignite's own accounting rather than by a trade, so a venue
+ * outage should not blank a stablecoin balance.
+ */
+async function ignitePrices(): Promise<IgnitePrices> {
+  try {
+    // The shared fetch bounds itself; give it the app's tighter budget.
+    const prices = await fetchIgniteUsdPrices({ timeoutMs: FETCH_TIMEOUT_MS });
+    if (Object.keys(prices).length > 0) {
+      lastIgnite = { at: Date.now(), prices };
+      for (const sym of Object.keys(prices)) igniteOwned.add(sym);
+    }
+    return prices;
+  } catch {
+    if (lastIgnite && Date.now() - lastIgnite.at < STALE_LIMIT_MS) return lastIgnite.prices;
+    return igniteUsdPrices([]);
+  }
+}
+
+/** The CoinGecko ids worth asking for: the symbols Ignite does not own. An
+ *  outage is not a licence to show another market's price. */
+function coingeckoGaps(priced: IgnitePrices): Array<[string, string]> {
+  return Object.entries(COINGECKO_IDS)
+    .filter(([sym]) => !(sym in priced) && !igniteOwned.has(sym));
+}
+
+/**
+ * Latest USD prices — Ignite's markets first, CoinGecko for the assets it
+ * does not list. Cached 60s. Failure on either side is swallowed; a symbol
+ * with no price is simply absent.
  */
 export async function fetchEcosystemPrices(): Promise<Record<string, number>> {
   if (cache && Date.now() - cache.at < CACHE_TTL_MS) {
     return { ...cache.prices };
   }
 
-  const prices: Record<string, number> = {};
-  for (const [sym, p] of Object.entries(HARD_PRICES)) prices[sym] = p;
-  for (const [sym, p] of Object.entries(PLACEHOLDER_PRICES)) prices[sym] = p;
+  const fromIgnite = await ignitePrices();
+  const prices: Record<string, number> = igniteUsdMap(fromIgnite);
 
-  const toFetch = Object.entries(COINGECKO_IDS).filter(
-    ([sym]) => !(sym in HARD_PRICES) && !(sym in PLACEHOLDER_PRICES),
-  );
+  const toFetch = coingeckoGaps(fromIgnite);
   if (toFetch.length > 0) {
     try {
       const ids = toFetch.map(([, id]) => id).join(',');
       const url = `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=usd`;
-      // HARD timeout. The home's portfolio load awaits this inside a Promise.all,
-      // so a hanging price endpoint (no response) used to stall the whole home
-      // for MINUTES until the OS socket timeout — the "blank/stuck after login"
-      // report. Every other fetch in the app already bounds itself; prices was
-      // the one that didn't. On abort the catch below returns hard/placeholder
-      // prices so the home still paints.
-      const ctrl  = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 6_000);
-      const res = await fetch(url, { headers: { accept: 'application/json' }, signal: ctrl.signal })
-        .finally(() => clearTimeout(timer));
+      const res = await timedFetch(url);
       if (res.ok) {
         const data = (await res.json()) as Record<string, { usd?: number }>;
         for (const [sym, cgId] of toFetch) {
@@ -81,7 +139,7 @@ export async function fetchEcosystemPrices(): Promise<Record<string, number>> {
         }
       }
     } catch {
-      // Network failure — hard + placeholder prices only.
+      // Network failure or timeout — Ignite's prices on their own.
     }
   }
 
@@ -102,23 +160,35 @@ export interface MarketQuote {
 
 let mqCache: { at: number; quotes: Record<string, MarketQuote> } | null = null;
 
-/** Full market data for the Market screen. Static (LITHO/LAX) get a usd with
- *  null change/cap/vol; CoinGecko-listed symbols get live figures via
- *  /coins/markets. Symbols with no feed are absent (UI renders "—"). 60s cache. */
+/**
+ * Full market data for the Market screen.
+ *
+ * Ignite-priced symbols carry `usd` and that market's own `volume`, with
+ * change and cap null — Ignite publishes high and low but no open, and no
+ * supply, so there is no honest figure to show and the UI renders "—"
+ * rather than 0%. Symbols Ignite does not list get the full CoinGecko row;
+ * one that Ignite does price keeps only the logo from it, because artwork
+ * is not a price. 60s cache.
+ */
 export async function fetchMarketQuotes(): Promise<Record<string, MarketQuote>> {
   if (mqCache && Date.now() - mqCache.at < CACHE_TTL_MS) return { ...mqCache.quotes };
 
   const quotes: Record<string, MarketQuote> = {};
-  for (const [sym, p] of Object.entries(HARD_PRICES)) {
-    quotes[sym] = { usd: p, chg24h: null, chg7d: null, marketCap: null, volume: null, image: null };
+
+  const fromIgnite = await ignitePrices();
+  for (const [sym, price] of Object.entries(fromIgnite)) {
+    quotes[sym] = {
+      usd: price.usd, chg24h: null, chg7d: null,
+      marketCap: null, volume: price.volumeUsd ?? null, image: null,
+    };
   }
 
-  const toFetch = Object.entries(COINGECKO_IDS).filter(([sym]) => !(sym in HARD_PRICES));
+  const toFetch = Object.entries(COINGECKO_IDS);
   if (toFetch.length > 0) {
     try {
-      const ids = toFetch.map(([, id]) => id).join(',');
+      const ids = Array.from(new Set(toFetch.map(([, id]) => id))).join(',');
       const url = `https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${encodeURIComponent(ids)}&price_change_percentage=24h,7d`;
-      const res = await fetch(url, { headers: { accept: 'application/json' } });
+      const res = await timedFetch(url);
       if (res.ok) {
         const data = (await res.json()) as Array<{
           id: string; current_price?: number;
@@ -129,7 +199,16 @@ export async function fetchMarketQuotes(): Promise<Record<string, MarketQuote>> 
         const byId = new Map(data.map((r) => [r.id, r]));
         for (const [sym, cgId] of toFetch) {
           const r = byId.get(cgId);
-          if (r && typeof r.current_price === 'number') {
+          if (!r) continue;
+
+          const priced = quotes[sym];
+          if (sym in fromIgnite || igniteOwned.has(sym)) {
+            // Ignite's number stands; take the artwork and nothing else.
+            if (priced && typeof r.image === 'string') priced.image = r.image;
+            continue;
+          }
+
+          if (typeof r.current_price === 'number') {
             quotes[sym] = {
               usd:       r.current_price,
               chg24h:    typeof r.price_change_percentage_24h === 'number' ? +r.price_change_percentage_24h.toFixed(2) : null,
@@ -142,7 +221,7 @@ export async function fetchMarketQuotes(): Promise<Record<string, MarketQuote>> 
         }
       }
     } catch {
-      // Network failure — return whatever static prices we have.
+      // Network failure or timeout — Ignite's quotes on their own.
     }
   }
 

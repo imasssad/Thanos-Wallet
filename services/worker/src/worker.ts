@@ -38,7 +38,9 @@ import {
 import { trackWorker, startMetricsServer } from './lib/metrics.js';
 import {
   HARD_PRICES, PLACEHOLDER_PRICES, COINGECKO_IDS, DEFAULT_REFRESH_SYMBOLS,
+  IGNITE_PRICED_SYMBOLS,
 } from './lib/symbol-map.js';
+import { fetchIgniteUsdPrices } from './lib/ignite-prices.js';
 import { getEvmProvider, BITCOIN_MEMPOOL_API, SOLANA_RPC_URL } from './lib/chain-rpc.js';
 import { log } from './log.js';
 
@@ -249,15 +251,35 @@ const priceWorker = new Worker<PriceRefreshJob>(
       changeBySymbol: {},
     };
 
-    // 1) HARD prices — never fetched.
+    /* 1) Ignite first, and last. For every symbol it trades, its live book
+          is the price and no other feed may contribute one — not as an
+          override, not as a fallback when the venue is down. A symbol
+          Ignite owns but could not price this run is simply absent from
+          the cache, and the clients render "—". */
+    const igniteOwned = new Set<string>(IGNITE_PRICED_SYMBOLS);
+    try {
+      const fromIgnite = await fetchIgniteUsdPrices();
+      for (const [sym, price] of Object.entries(fromIgnite)) {
+        igniteOwned.add(sym);
+        if (requested.includes(sym)) result.bySymbol[sym] = price.usd;
+      }
+      flog.info({ count: Object.keys(fromIgnite).length }, 'ignite prices read');
+    } catch (err) {
+      // Not fatal: the CoinGecko half still runs for the assets Ignite
+      // does not list. Ignite's own symbols stay absent this round.
+      flog.warn({ err: (err as Error).message }, 'ignite prices unavailable');
+    }
+
+    /* 2) CoinGecko for everything Ignite does not trade. HARD_PRICES and
+          PLACEHOLDER_PRICES are empty now — kept in the loop below so a
+          future static price, if one is ever justified, still wins. */
     for (const [sym, p] of Object.entries(HARD_PRICES))        result.bySymbol[sym] = p;
-    // 2) PLACEHOLDER prices — never fetched, ignored if remote returned.
     for (const [sym, p] of Object.entries(PLACEHOLDER_PRICES)) result.bySymbol[sym] = p;
 
-    // 3) CoinGecko fetch for everything else with an id mapping.
     const toFetch: Array<[string, string]> = [];
     for (const sym of requested) {
       if (sym in HARD_PRICES || sym in PLACEHOLDER_PRICES) continue;
+      if (igniteOwned.has(sym)) continue;
       const cgId = COINGECKO_IDS[sym];
       if (cgId) toFetch.push([sym, cgId]);
     }

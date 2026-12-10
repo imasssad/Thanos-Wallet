@@ -498,7 +498,9 @@ function activityToRow(item: IndexerActivityItem) {
     // History spans every network — say which (ETH on Base vs on Ethereum).
     network: item.network ?? (item.chainId != null ? customAssets.getEvmChainMerged(item.chainId)?.name : undefined),
     date:   item.ts ? new Date(item.ts).toLocaleDateString() : '—',
-    price:  canon ? fmtUsd(canon.priceUsd, 4) : '—',
+    // priceUsd 0 is this table's "no static price" marker (Ignite prices
+    // it), so it reads "—" rather than $0.0000.
+    price:  canon && canon.priceUsd > 0 ? fmtUsd(canon.priceUsd, 4) : '—',
     type:   typeLabel,
     status: item.status === 'pending' ? 'Pending'
           : item.status === 'failed'  ? 'Failed'
