@@ -221,9 +221,12 @@ session denies every device, and the extension requests no HID access.
 
 `pnpm audit --audit-level=high --prod` runs on every PR and **fails the
 build** on any high+ advisory not listed in `pnpm.auditConfig.ignoreGhsas`
-(root `package.json`). Most high-severity transitive advisories are patched
-via the `pnpm.overrides` block (axios, protobufjs, tar,
-`@babel/plugin-transform-modules-systemjs`, etc.). The following are
+(root `package.json`). The same audit also runs daily
+(`.github/workflows/dependency-audit.yml`) and opens an issue when a newly
+published advisory trips it, so it shows up before the next merge. Most
+high-severity transitive advisories are patched via the `pnpm.overrides`
+block (axios, protobufjs, tar, `@babel/plugin-transform-modules-systemjs`,
+etc.). The following are
 **unfixable upstream** or unreachable, and the wallet team has accepted the
 residual risk after review:
 

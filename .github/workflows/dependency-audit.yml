@@ -1,0 +1,80 @@
+name: dependency-audit
+
+# Runs the same high+ audit as ci.yml's "dependency audit (high+)" job, once a
+# day, independent of any push.
+#
+# Why: advisories are published upstream at any time. Before this workflow, a
+# new one only surfaced as a red ci run on whatever unrelated commit merged
+# next (main went red on 2026-12-05, 2026-12-09 and five times on 2026-12-10
+# for that reason alone). Running daily surfaces it on its own, before the
+# next merge, and files it as an issue so it does not depend on anyone
+# watching the Actions tab.
+#
+# The ci.yml job stays as the blocking gate. Keep the two audit steps below in
+# sync with it.
+
+on:
+  schedule:
+    - cron: '0 5 * * *'   # 05:00 UTC daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write          # to open or update the failure issue
+
+concurrency:
+  group: dependency-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: daily dependency audit (high+)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+
+      - name: pnpm audit (high+ severity, prod deps only)
+        id: prod
+        env:
+          NODE_OPTIONS: --max-old-space-size=12288
+        run: pnpm audit --audit-level=high --prod
+
+      - name: pnpm audit — Electron specifically (THN-05)
+        id: electron
+        if: ${{ !cancelled() }}
+        env:
+          NODE_OPTIONS: --max-old-space-size=12288
+        run: |
+          pnpm audit --audit-level=high --json > /tmp/full-audit.json || true
+          node -e "
+            const data = JSON.parse(require('fs').readFileSync('/tmp/full-audit.json', 'utf8'));
+            const advisories = Object.values(data.advisories || {});
+            const electron = advisories.filter(a => (a.module_name || '').toLowerCase() === 'electron');
+            if (electron.length === 0) { console.log('No open high+ Electron advisories.'); process.exit(0); }
+            console.error(electron.length + ' open high+ Electron advisor' + (electron.length === 1 ? 'y' : 'ies') + ':');
+            for (const a of electron) console.error('  [' + a.severity + '] ' + a.title + ' — fixed in ' + a.patched_versions + ' — ' + a.url);
+            console.error('Bump apps/desktop/package.json\'s electron devDependency to a patched version.');
+            process.exit(1);
+          "
+
+      - name: Open or update the failure issue
+        if: ${{ failure() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Daily dependency audit failed"
+          body="The daily high+ audit failed on $(date -u +%Y-%m-%d). Run: ${RUN_URL}
+
+          Fix it with a \`pnpm.overrides\` bump, or accept the risk in \`pnpm.auditConfig.ignoreGhsas\` and SECURITY.md. Until then, ci on main will fail at the same step."
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
