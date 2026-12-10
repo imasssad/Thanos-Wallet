@@ -142,13 +142,10 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
           background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.3)',
           color: 'var(--text-secondary)',
         }}>
-          <strong style={{ color: 'var(--amber, #fbbf24)' }}>The wallet can’t set this deposit up.</strong>
+          <strong style={{ color: 'var(--amber, #fbbf24)' }}>Can’t set this deposit up.</strong>
           <div style={{ marginTop: 4 }}>{answer.refusal.reason}</div>
           {answer.refusal.code === 'NO_TOKEN_ADDRESS' && (
-            <div style={{ marginTop: 4 }}>
-              Don’t send it by hand either: a transfer the venue cannot match to a deposit is not
-              refunded by anything the wallet controls.
-            </div>
+            <div style={{ marginTop: 4 }}>Don’t send it by hand — nothing refunds a deposit the venue can’t match.</div>
           )}
         </div>
       )}
@@ -190,7 +187,7 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
             ))}
             {amount.trim() && problems.length === 0 && (
               <div style={{ marginTop: 6, fontSize: 14, color: 'var(--green, #10b981)' }}>
-                That meets Ignite’s minimum for this route.
+                Meets Ignite’s minimum.
               </div>
             )}
           </div>
@@ -210,16 +207,15 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
                 </strong>
                 <div style={{ marginTop: 6, wordBreak: 'break-all' }}>
                   To <span style={{ fontFamily: 'var(--font-mono, monospace)', color: 'var(--text-primary)' }}>{target.escrowAddress}</span>
-                  {' '}— Ignite’s escrow, not an address of yours.
+                  {' '}— Ignite’s escrow, not yours.
                 </div>
                 <div style={{ marginTop: 4, wordBreak: 'break-all' }}>
-                  From{' '}
-                  <span style={{ color: 'var(--text-primary)' }}>this wallet’s active account</span>
-                  {' '}— Ignite credits the account that sends, so this must be the account you sign in with.
+                  From <span style={{ color: 'var(--text-primary)' }}>this wallet’s active account</span>
+                  {' '}— Ignite credits the sender, so sign in with this one.
                 </div>
                 <div style={{ marginTop: 4 }}>
-                  This leaves self-custody. Once it arrives, only Ignite can move it, and the wallet
-                  cannot withdraw it: {IGNITE_WITHDRAWALS_UNSUPPORTED}
+                  This leaves self-custody — only Ignite can move it afterwards, and the wallet
+                  can’t withdraw it.
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                   <button
@@ -273,8 +269,7 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
                   : result.hash}
               </div>
               <div style={{ marginTop: 4 }}>
-                Ignite credits it after {target.confirmations} confirmations. It will appear in your
-                Ignite balance, not in this wallet.
+                Credited after {target.confirmations} confirmations, into your Ignite balance.
               </div>
             </div>
           )}

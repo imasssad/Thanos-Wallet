@@ -39,6 +39,7 @@ import { WalletSeedContext, useWalletSeed, resolveRecipient, sendAsset } from '.
 import { byLargestAmount, describeQuoteFailure, describePartialFailure } from '@thanos/sdk-core';
 import { refreshSwapProviders } from '../../lib/swap-providers';
 import { TokenAvatar } from './TokenAvatar';
+import { CoinSelect } from './CoinSelect';
 import { IgniteSwapPanel } from './IgniteSwapPanel';
 import { quantt, quanttSignIn, quanttBindWithdrawalAddress, forgetQuanttSession } from './quantt';
 import {
@@ -1978,9 +1979,12 @@ function QuanttCreateAgentModal({ onClose, onCreated }: { onClose: () => void; o
         <input className="field" value={name} onChange={e => setName(e.target.value)} placeholder="My momentum agent"/>
 
         <label className="field-label" style={{ marginTop: 12 }}>STRATEGY</label>
-        <select className="field" value={strategy} onChange={e => setStrategy(e.target.value as QuanttStrategy)}>
-          {QUANTT_STRATEGIES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-        </select>
+        <CoinSelect
+          ariaLabel="Strategy"
+          value={strategy}
+          onChange={v => setStrategy(v as QuanttStrategy)}
+          items={QUANTT_STRATEGIES.map(o => ({ value: o.value, label: o.label }))}
+        />
         {strategy === 'custom' && (
           <input className="field" style={{ marginTop: 8 }} value={strategyPrompt} onChange={e => setStrategyPrompt(e.target.value)} placeholder="Describe the strategy in your own words…"/>
         )}
@@ -2234,9 +2238,14 @@ function QuanttDepositTab({ agentId, myAddress, funding }: {
             : !fund ? 'Couldn’t read which network this agent trades on — check it before sending.'
             : <>
                 {funding.length > 1 && (
-                  <select className="field" aria-label="Network to fund the agent on" value={pick} onChange={e => setPick(Number(e.target.value))} style={{ marginBottom: 6 }}>
-                    {funding.map((o, i) => <option key={`${o.chain}:${o.sym}`} value={i}>{o.sym} on {o.label}</option>)}
-                  </select>
+                  <div style={{ marginBottom: 6 }}>
+                    <CoinSelect
+                      ariaLabel="Network to fund the agent on"
+                      value={String(pick)}
+                      onChange={v => setPick(Number(v))}
+                      items={funding.map((o, i) => ({ value: String(i), label: o.sym, sub: `on ${o.label}`, sym: o.sym }))}
+                    />
+                  </div>
                 )}
                 {block ? (
                   <div role="alert" style={{
@@ -2611,9 +2620,12 @@ function QuanttSettingsTab({ agentId, raw, onSaved }: { agentId: string; raw: un
       <label htmlFor={`${uid}-name`} style={labelStyle}>Name</label>
       <input id={`${uid}-name`} style={inputStyle} value={name} maxLength={64} onChange={e => setName(e.target.value)}/>
       <label htmlFor={`${uid}-tf`} style={labelStyle}>Decision timeframe</label>
-      <select id={`${uid}-tf`} style={inputStyle} value={timeframe} onChange={e => setTimeframe(e.target.value as QuanttTimeframe)}>
-        {QUANTT_TIMEFRAMES.map(t => <option key={t} value={t}>{t}</option>)}
-      </select>
+      <CoinSelect
+        ariaLabel="Decision timeframe"
+        value={timeframe}
+        onChange={v => setTimeframe(v as QuanttTimeframe)}
+        items={QUANTT_TIMEFRAMES.map(t => ({ value: t, label: t }))}
+      />
       <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14.5, color: 'var(--text-primary)', cursor: 'pointer' }}>
         <input type="checkbox" checked={autopilot} onChange={e => setAutopilot(e.target.checked)}/>
         Autopilot — execute decisions without asking first
@@ -3305,9 +3317,13 @@ function CustomAssetsSection() {
         )}
         {openForm === 'tok' && (
           <div ref={formRef} style={{ paddingTop: 8 }}>
-            <select style={inp} value={tChain || nets[0]?.chainId} onChange={(e) => setTChain(Number(e.target.value))}>
-              {nets.map((c) => <option key={c.chainId} value={c.chainId}>{c.name}</option>)}
-            </select>
+            <CoinSelect
+              ariaLabel="Network for the token"
+              value={String(tChain || nets[0]?.chainId || '')}
+              onChange={(v) => setTChain(Number(v))}
+              items={nets.map((c) => ({ value: String(c.chainId), label: c.name }))}
+              style={{ marginBottom: 8 }}
+            />
             <input style={inp} placeholder="Token contract (0x…)" value={tAddr} onChange={(e) => setTAddr(e.target.value)}/>
             {tErr && <div style={{ fontSize: 14, color: '#ff6b6b', marginTop: 6 }}>{tErr}</div>}
             <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'center' }}>
@@ -3425,20 +3441,19 @@ function SettingsScreen({
             <div className="set-label">Currency</div>
             <div className="set-sub">Display prices in</div>
           </div>
-          <select
-            className="set-select"
+          <CoinSelect
+            ariaLabel="Currency"
             value={fiat}
-            onChange={(e) => {
-              const pick = e.target.value as DisplayCurrency;
+            onChange={(v) => {
+              const pick = v as DisplayCurrency;
               setFiat(pick);
               // Resolves to what ACTUALLY took effect (USD fallback when the
               // rate is unavailable) — reflect that in the control.
               void applyDisplayCurrency(pick).then(setFiat);
             }}
-            style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-default)', borderRadius: 8, padding: '5px 8px', fontSize: 15 }}
-          >
-            {FX_CURRENCIES.map(c => <option key={c}>{c}</option>)}
-          </select>
+            items={FX_CURRENCIES.map(c => ({ value: c, label: c }))}
+            style={{ width: 108 }}
+          />
         </div>
         {/* Side panel — dock the wallet to the browser's right edge, like
             MetaMask (falls back to a full tab on Firefox/Safari). Hidden
@@ -3485,14 +3500,13 @@ function SettingsScreen({
             <div className="set-label">Auto-lock</div>
             <div className="set-sub">Stay unlocked for</div>
           </div>
-          <select
-            className="set-select"
+          <CoinSelect
+            ariaLabel="Auto-lock"
             value={sessionDur}
-            onChange={(e) => { void onChangeDuration(e.target.value as SessionDuration); }}
-            style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-default)', borderRadius: 8, padding: '5px 8px', fontSize: 15 }}
-          >
-            {SESSION_DURATION_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+            onChange={(v) => { void onChangeDuration(v as SessionDuration); }}
+            items={SESSION_DURATION_OPTIONS.map(o => ({ value: o.value, label: o.label }))}
+            style={{ width: 132 }}
+          />
         </div>
         <button className="set-row row-border" onClick={onOpenChangePassword} style={{ width: '100%', background: 'none', border: 'none', textAlign: 'left', cursor: 'pointer' }}>
           <div className="set-icon"><Key size={15}/></div>
@@ -4329,11 +4343,13 @@ function SendModal({ onClose, initialChain, initialCoin, initialChainId, initial
         {chain === 'evm' ? (
           <>
             <label className="field-label">ASSET</label>
-            <select className="field" value={coin ? coinKey(coin) : ''} onChange={e => setSelectedKey(e.target.value)}>
-              {coins.length === 0 && <option value="">No assets available</option>}
-              {seedMissing && coins.length > 0 && <option value="">Choose an asset</option>}
-              {coins.map(c => <option key={coinKey(c)} value={coinKey(c)}>{c.sym} — {c.name}</option>)}
-            </select>
+            <CoinSelect
+              ariaLabel="Asset"
+              placeholder={coins.length === 0 ? 'No assets available' : 'Choose an asset'}
+              value={coin ? coinKey(coin) : ''}
+              onChange={setSelectedKey}
+              items={coins.map(c => ({ value: coinKey(c), label: c.sym, sub: c.name, sym: c.sym }))}
+            />
             {seedMissing && (
               <div role="status" style={{ fontSize: 14, color: '#f59e0b', lineHeight: 1.4, marginTop: 6 }}>
                 You don&apos;t hold any {initialCoin} on {initialNetworkLabel ?? 'that network'} yet. Add some there first —
@@ -4853,24 +4869,38 @@ function ExtCrossChainSwap({ bridge }: { bridge: boolean }) {
   return (
     <div className="modal-body">
       <label className="field-label">FROM</label>
-      <select className="field" value={fromId} onChange={e => setFromId(e.target.value)}>
-        {EXT_CROSS_CHAINS.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
+      <CoinSelect
+        ariaLabel="From network"
+        value={fromId}
+        onChange={setFromId}
+        items={EXT_CROSS_CHAINS.map(c => ({ value: c.id, label: c.name }))}
+      />
       <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-        <select className="field" style={{ width: 92 }} value={fromTok} onChange={e => setFromTok(e.target.value)}>
-          {fromChain.tokens.map(t => <option key={t}>{t}</option>)}
-        </select>
+        <CoinSelect
+          ariaLabel="From asset"
+          value={fromTok}
+          onChange={setFromTok}
+          items={fromChain.tokens.map(t => ({ value: t, label: t, sym: t }))}
+          style={{ flex: '0 0 116px' }}
+        />
         <input className="field" type="number" value={amt} onChange={e => setAmt(e.target.value)} style={{ flex: 1 }}/>
       </div>
       <div style={{ textAlign: 'center', margin: '8px 0' }}>↓</div>
       <label className="field-label">TO</label>
-      <select className="field" value={toId} onChange={e => setToId(e.target.value)}>
-        {EXT_CROSS_CHAINS.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
+      <CoinSelect
+        ariaLabel="To network"
+        value={toId}
+        onChange={setToId}
+        items={EXT_CROSS_CHAINS.map(c => ({ value: c.id, label: c.name }))}
+      />
       <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-        <select className="field" style={{ width: 92 }} value={toTok} onChange={e => setToTok(e.target.value)}>
-          {toChain.tokens.map(t => <option key={t}>{t}</option>)}
-        </select>
+        <CoinSelect
+          ariaLabel="To asset"
+          value={toTok}
+          onChange={setToTok}
+          items={toChain.tokens.map(t => ({ value: t, label: t, sym: t }))}
+          style={{ flex: '0 0 116px' }}
+        />
         <div className="field" style={{ flex: 1, display: 'flex', alignItems: 'center', fontWeight: 700 }}>{outv > 0 ? outv.toFixed(6) : '—'}</div>
       </div>
       <div style={{ fontSize: 14, color: 'var(--text-muted)', marginTop: 8 }}>
@@ -5058,18 +5088,26 @@ function SwapModal({ onClose, initialFrom }: { onClose: () => void; initialFrom?
         <label className="field-label">FROM</label>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <TokenAvatar sym={from} color="var(--blue, #3b7af7)"/>
-          <select className="field" style={{ width: 78 }} value={from} onChange={e => setFrom(e.target.value)}>
-            {SWAP_SYMBOLS.map(s => <option key={s}>{s}</option>)}
-          </select>
+          <CoinSelect
+            ariaLabel="Swap from"
+            value={from}
+            onChange={setFrom}
+            items={SWAP_SYMBOLS.map(s => ({ value: s, label: s, sym: s }))}
+            style={{ flex: '0 0 110px' }}
+          />
           <input className="field" type="number" value={amt} onChange={e => setAmt(e.target.value)} style={{ flex: 1 }}/>
         </div>
         <div style={{ textAlign: 'center', margin: '8px 0' }}>↓</div>
         <label className="field-label">TO</label>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <TokenAvatar sym={to} color="var(--blue, #3b7af7)"/>
-          <select className="field" style={{ width: 78 }} value={to} onChange={e => setTo(e.target.value)}>
-            {SWAP_SYMBOLS.map(s => <option key={s}>{s}</option>)}
-          </select>
+          <CoinSelect
+            ariaLabel="Swap to"
+            value={to}
+            onChange={setTo}
+            items={SWAP_SYMBOLS.map(s => ({ value: s, label: s, sym: s }))}
+            style={{ flex: '0 0 110px' }}
+          />
           <div className="field" style={{ flex: 1, display: 'flex', alignItems: 'center', fontWeight: 700 }}>{out}</div>
         </div>
         <div style={{ fontSize: 14, color: 'var(--text-muted)', marginTop: 8 }}>

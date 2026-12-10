@@ -1250,3 +1250,4 @@ html[data-sidepanel] #root {
 
 .coin-select-tick  { color: var(--blue); font-size: 12px; flex-shrink: 0; }
 .coin-select-empty { padding: 10px; font-size: 13px; color: var(--text-muted); text-align: center; }
+.coin-select-trigger:disabled { opacity: 0.55; cursor: not-allowed; }

@@ -27,12 +27,14 @@ export interface CoinSelectItem {
   readonly disabled?: boolean;
 }
 
-export function CoinSelect({ items, value, onChange, ariaLabel, placeholder, style }: {
+export function CoinSelect({ items, value, onChange, ariaLabel, placeholder, disabled, style }: {
   items: readonly CoinSelectItem[];
   value: string;
   onChange: (value: string) => void;
   ariaLabel: string;
   placeholder?: string;
+  /** Whole control off, e.g. while a transfer is in flight. */
+  disabled?: boolean;
   style?: React.CSSProperties;
 }) {
   const [open, setOpen] = useState(false);
@@ -82,6 +84,7 @@ export function CoinSelect({ items, value, onChange, ariaLabel, placeholder, sty
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (disabled) return;
     if (!open) {
       if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -112,6 +115,7 @@ export function CoinSelect({ items, value, onChange, ariaLabel, placeholder, sty
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
+        disabled={disabled}
         onClick={() => setOpen(o => !o)}
       >
         {selected ? (
@@ -128,7 +132,7 @@ export function CoinSelect({ items, value, onChange, ariaLabel, placeholder, sty
         <span className="coin-select-caret" aria-hidden="true">▾</span>
       </button>
 
-      {open && (
+      {open && !disabled && (
         <div className="coin-select-pop" role="listbox" id={listId} aria-label={ariaLabel} tabIndex={-1}>
           {items.length === 0 && <div className="coin-select-empty">Nothing to choose</div>}
           {items.map((item, i) => (
