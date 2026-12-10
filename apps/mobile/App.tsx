@@ -185,7 +185,8 @@ import type { BookQuote } from './lib/swaps/ignite-market-data';
 import type { IgniteMarket } from './lib/swaps/ignite-trading';
 import { spendableLaxBalance, unspendableLaxBalances } from './lib/swaps/ignite-trading';
 import {
-  IGNITE_WITHDRAWALS_UNSUPPORTED, depositAmountProblems, depositableSymbols,
+  IGNITE_WITHDRAWALS_UNSUPPORTED, depositAmountProblems, depositChainNote, depositableSymbols,
+  preferredDepositChain,
   useDepositRoutes, useIgniteEscrow,
 } from './lib/ignite-escrow';
 import {
@@ -6523,7 +6524,11 @@ function useIgniteEnabled(): boolean {
  * ambiguous (LAX on Lithosphere) is exactly the one a wallet should not
  * improvise around.
  */
-function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }) {
+function IgniteDepositPanel({ initialSymbol, marketChainId }: {
+  initialSymbol?: string;
+  /** The chain the market being traded settles on, offered first. */
+  marketChainId?: number | null;
+}) {
   const C = useColors();
   const styles = useStyles();
   const { loading, config, error } = useIgniteEscrow(true);
@@ -6547,8 +6552,7 @@ function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }) {
   useEffect(() => {
     if (!rails.length) { setChainId(null); return; }
     if (chainId !== null && rails.some(r => r.chainId === chainId)) return;
-    const usable = rails.find(r => answerFor(r.chainId).ok) ?? rails[0];
-    setChainId(usable.chainId);
+    setChainId(preferredDepositChain(rails, id => answerFor(id).ok, marketChainId));
   }, [rails, answerFor]);
 
   const pickAsset = () => Alert.alert('Select asset', undefined, [
@@ -6657,6 +6661,12 @@ function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }) {
           {!target.native && target.tokenAddress && <DepositRow label="Token contract" value={target.tokenAddress} mono/>}
           {target.minimumHuman && <DepositRow label="Minimum" value={`${target.minimumHuman} ${target.symbol}`}/>}
           <DepositRow label="Credited after" value={`${target.confirmations} confirmations`}/>
+
+          {/* The one chain-specific rule: Ignite never merges LAX across
+              chains, and a market only spends LAX from its own. */}
+          {depositChainNote(target) && (
+            <Text style={{ color: C.yellow, fontSize: 12, lineHeight: 17 }}>{depositChainNote(target)}</Text>
+          )}
 
           <Text style={[styles.fieldLabel, { marginTop: 8 }]}>CHECK AN AMOUNT</Text>
           <TextInput
@@ -7149,7 +7159,14 @@ function IgniteSwapPanel() {
           {showDeposit ? 'Hide deposit details' : 'How to get funds into Ignite'}
         </Text>
       </Pressable>
-      {showDeposit && <IgniteDepositPanel initialSymbol={route?.from}/>}
+      {showDeposit && (
+        <IgniteDepositPanel
+          initialSymbol={route?.from}
+          /* The market being traded settles on one chain, and for LAX that
+             is the only chain whose deposits it will spend. */
+          marketChainId={markets.find(m => m.symbol.toUpperCase() === (route?.tickerId ?? '').toUpperCase())?.chainId}
+        />
+      )}
     </View>
   );
 }

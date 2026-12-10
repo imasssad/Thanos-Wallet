@@ -228,6 +228,11 @@ export function railsAccepting(config: EscrowConfig | null, symbol: string): rea
  * a Lithic token behind the native gateway. There is no transfer a wallet
  * could build from that, so the wallet says so instead of inviting someone
  * to improvise with their own funds.
+ *
+ * Ignite confirmed what that null means (2026-12-10): Lithic LAX on
+ * Lithosphere cannot be deposited yet, and when it opens it will trade only
+ * on Lithosphere pairs. So the refusal says "not yet" rather than asking
+ * the user to go and find out.
  */
 export function depositTargetFor(
   config: EscrowConfig | null,
@@ -251,7 +256,7 @@ export function depositTargetFor(
       ok: false,
       refusal: {
         code: 'NO_TOKEN_ADDRESS',
-        reason: `Ignite lists ${asset.symbol} on ${rail.chain} with no contract address, so the wallet cannot build the transfer. Ask Ignite which contract it expects.`,
+        reason: `Ignite isn’t taking ${asset.symbol} deposits on ${rail.chain} yet — it publishes no contract address for it, so there is no transfer the wallet could build.`,
       },
     };
   }
@@ -311,6 +316,43 @@ function fromRaw(raw: string, decimals: number): string {
   const whole = digits.slice(0, digits.length - decimals) || '0';
   const fraction = decimals > 0 ? digits.slice(digits.length - decimals).replace(/0+$/, '') : '';
   return `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`;
+}
+
+/**
+ * What a user has to know before depositing this asset on this chain, or
+ * null when there is nothing chain-specific to say.
+ *
+ * LAX is the case. Ignite keeps one balance row per chain and token and
+ * never merges them, and a market will only spend LAX that arrived on the
+ * market's own chain (confirmed by Ignite, 2026-12-10): Ethereum LAX for
+ * its chain 1 pairs, BNB Chain LAX for its chain 56 pairs, Base LAX for
+ * USDC/LAX. So LAX deposited on the wrong chain is credited and then
+ * refused by the market the user wanted (`LAX_PROVENANCE_REQUIRED`), and
+ * the wallet cannot withdraw it. Said before the transfer, not after.
+ */
+export function depositChainNote(target: DepositTarget): string | null {
+  if (target.symbol.trim().toUpperCase() !== 'LAX') return null;
+  return `LAX deposited on ${target.chain} only trades in Ignite’s ${target.chain} markets. Check which chain your market is on first.`;
+}
+
+/**
+ * The chain to offer first for a deposit: the one the market being traded
+ * settles on, when Ignite can actually take the asset there.
+ *
+ * `usable` is whether a chain's rail describes a transfer the wallet could
+ * make. Falls back to the first usable rail, then the first rail, so a
+ * market on a chain with no rail changes nothing.
+ */
+export function preferredDepositChain(
+  rails: readonly EscrowRail[],
+  usable: (chainId: number) => boolean,
+  marketChainId: number | null | undefined,
+): number | null {
+  if (!rails.length) return null;
+  const forMarket = marketChainId == null
+    ? undefined
+    : rails.find(r => r.chainId === marketChainId && usable(r.chainId));
+  return (forMarket ?? rails.find(r => usable(r.chainId)) ?? rails[0]).chainId;
 }
 
 /**

@@ -18,7 +18,21 @@
  * It takes prices and sizes as JSON NUMBERS. A wallet holds exact decimal
  * strings, and a double cannot carry every one of them, so `toWireNumber`
  * refuses any value that does not survive the round trip instead of sending
- * a number the user never agreed to.
+ * a number the user never agreed to. Ignite confirmed on 2026-12-10 that
+ * decimal strings are not accepted today, so this stays.
+ *
+ * A BROWSER may call it from two origins only. Since 2026-12-10 Ignite
+ * answers CORS for https://thanos.fi and https://devapp.thanos.fi
+ * (`IGNITE_BROWSER_ORIGINS`): the preflight allows `authorization` and
+ * `content-type`, which is everything `request` below sends, and every
+ * reply carries the headers — 401, 429, 451 and 503 included — with
+ * Retry-After and the RateLimit-* headers exposed. Ignite named two
+ * replies that do not: the 429 its proxy sends on bursts of GET /v1/orders,
+ * and the brief 503 while the API restarts. To a page those two look like
+ * a dead network, not a refusal, which is why the web client treats an
+ * unreadable reply on an allowed origin as "try again shortly" rather than
+ * as being shut out. The desktop app, the extension and React Native are
+ * not subject to CORS and read every reply.
  */
 import { InvalidAmount, fromScaledBigInt, isDecimalString, toScaledBigInt } from './amount';
 import { IgniteUnavailable, IGNITE_API_BASE, type IgniteFetch, type IgniteSide } from './ignite-market-data';
@@ -47,6 +61,31 @@ export class IgniteTradingError extends Error {
     this.status = status;
     this.detail = detail;
   }
+}
+
+/* ───────────────────────── browser origins ───────────────────────── */
+
+/**
+ * The web origins Ignite answers CORS for (confirmed by Ignite, and checked
+ * against the live API, on 2026-12-10). A page anywhere else — localhost, a
+ * preview deployment, a copy of the wallet on another domain — cannot read
+ * the trading API at all, and never will until Ignite adds its origin.
+ */
+export const IGNITE_BROWSER_ORIGINS: readonly string[] = [
+  'https://thanos.fi',
+  'https://devapp.thanos.fi',
+];
+
+/**
+ * Whether a page at `origin` can read Ignite's trading API.
+ *
+ * Exact match on scheme and host, as CORS itself compares them: a
+ * subdomain, a port or plain http is a different origin. Only meaningful in
+ * a browser — the other clients are not subject to CORS and should not ask.
+ */
+export function igniteAllowsBrowserOrigin(origin: string | null | undefined): boolean {
+  if (typeof origin !== 'string') return false;
+  return IGNITE_BROWSER_ORIGINS.includes(origin.trim().replace(/\/+$/, '').toLowerCase());
 }
 
 /* ───────────────────────────── session ───────────────────────────── */
@@ -601,6 +640,12 @@ export async function fetchIgniteNonce(options: IgniteTradingOptions = {}): Prom
  * Their verifier checks the domain against its own site hosts and answers
  * `domain_mismatch` for anything else — so this is the venue's list, not
  * ours, and naming our own wallet here fails every login.
+ *
+ * Ignite confirmed what it checks (2026-12-10): the domain line, that the
+ * address line matches the `address` sent to /api/auth/verify, the nonce
+ * (single use, from GET /api/auth/nonce), and Expiration Time when the
+ * message carries one. The URI line is not checked. `signInToIgnite` puts
+ * one address string in both places, so the two cannot disagree.
  */
 export const IGNITE_SIWE_DOMAINS: readonly string[] = ['ignite.trade', 'www.ignite.trade'];
 export const IGNITE_SIWE_DOMAIN = 'ignite.trade';

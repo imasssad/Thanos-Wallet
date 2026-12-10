@@ -18,7 +18,8 @@ import {
 import { describeIgniteFailure } from './ignite-trading';
 
 export {
-  IGNITE_WITHDRAWALS_UNSUPPORTED, depositAmountProblems, depositTargetFor,
+  IGNITE_WITHDRAWALS_UNSUPPORTED, depositAmountProblems, depositChainNote, depositTargetFor,
+  preferredDepositChain,
   type DepositAnswer, type DepositTarget, type EscrowRail,
 } from '@thanos/sdk-core';
 

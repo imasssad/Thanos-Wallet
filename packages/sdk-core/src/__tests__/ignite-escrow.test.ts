@@ -11,9 +11,11 @@ import { IgniteUnavailable } from '../swaps/ignite-market-data';
 import {
   IGNITE_WITHDRAWALS_UNSUPPORTED,
   depositAmountProblems,
+  depositChainNote,
   depositTargetFor,
   fetchIgniteEscrowConfig,
   parseEscrowConfig,
+  preferredDepositChain,
   railFor,
   railsAccepting,
 } from '../swaps/ignite-escrow';
@@ -123,7 +125,8 @@ describe('what a user can be told to deposit', () => {
     if (answer.ok) return;
     expect(answer.refusal.code).toBe('NO_TOKEN_ADDRESS');
     expect(answer.refusal.reason).toMatch(/no contract address/);
-    expect(answer.refusal.reason).toMatch(/Ask Ignite/);
+    // Ignite has since said what the null means: not open yet.
+    expect(answer.refusal.reason).toMatch(/yet/);
   });
 
   it('refuses a disabled rail and an asset that is not on it', () => {
@@ -191,5 +194,65 @@ describe('withdrawals', () => {
     expect(IGNITE_WITHDRAWALS_UNSUPPORTED).toMatch(/publishes no withdrawal endpoint/);
     // The rails advertise withdrawals; that is not the same as an API.
     expect(railFor(config, 1)!.withdrawalsEnabled).toBe(true);
+  });
+});
+
+/* Ignite's own account of where LAX can be spent (2026-12-10): one balance
+   row per chain and token, never merged, and a market only spends LAX from
+   its own chain. Deposited on the wrong chain it is credited, refused by
+   the market the user wanted, and the wallet cannot withdraw it. */
+describe('which chain to deposit on', () => {
+  const usable = (chainId: number) => depositTargetFor(config, 'LAX', chainId).ok;
+  const laxRails = railsAccepting(config, 'LAX');
+
+  it('warns that LAX only trades on the chain it was deposited on', () => {
+    const answer = depositTargetFor(config, 'LAX', 1);
+    if (!answer.ok) throw new Error('expected a target');
+    const note = depositChainNote(answer.target);
+    expect(note).toMatch(/LAX deposited on ethereum only trades in Ignite’s ethereum markets/);
+  });
+
+  it('names the chain actually being deposited on', () => {
+    const answer = depositTargetFor(config, 'LAX', 56);
+    if (!answer.ok) throw new Error('expected a target');
+    expect(depositChainNote(answer.target)).toMatch(/on bnb only trades/);
+  });
+
+  it('says nothing for an asset the rule does not apply to', () => {
+    const answer = depositTargetFor(config, 'USDC', 1);
+    if (!answer.ok) throw new Error('expected a target');
+    expect(depositChainNote(answer.target)).toBeNull();
+  });
+
+  it('offers the market’s own chain first', () => {
+    // A chain 56 market: BNB Chain LAX is the only LAX it will spend.
+    expect(preferredDepositChain(laxRails, usable, 56)).toBe(56);
+    expect(preferredDepositChain(laxRails, usable, 1)).toBe(1);
+  });
+
+  it('does not offer a chain Ignite cannot take the asset on, even for its own market', () => {
+    // Lithosphere LAX has no contract published, so a Lithosphere market
+    // must not steer a deposit there.
+    expect(usable(9005)).toBe(false);
+    expect(preferredDepositChain(laxRails, usable, 9005)).not.toBe(9005);
+    expect(usable(preferredDepositChain(laxRails, usable, 9005)!)).toBe(true);
+  });
+
+  it('falls back to the first usable chain when the market names none', () => {
+    const first = laxRails.find(r => usable(r.chainId))!.chainId;
+    expect(preferredDepositChain(laxRails, usable, null)).toBe(first);
+    expect(preferredDepositChain(laxRails, usable, undefined)).toBe(first);
+    expect(preferredDepositChain(laxRails, usable, 8453)).toBe(first);   // no Base rail in this fixture
+  });
+
+  it('answers null when there are no rails at all', () => {
+    expect(preferredDepositChain([], usable, 1)).toBeNull();
+  });
+
+  it('says Lithosphere LAX is not open yet, rather than sending the user to ask', () => {
+    const answer = depositTargetFor(config, 'LAX', 9005);
+    if (answer.ok) throw new Error('expected a refusal');
+    expect(answer.refusal.reason).toMatch(/isn’t taking LAX deposits on lithosphere yet/);
+    expect(answer.refusal.reason).not.toMatch(/Ask Ignite/);
   });
 });

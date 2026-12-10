@@ -16,7 +16,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  IGNITE_WITHDRAWALS_UNSUPPORTED, depositAmountProblems,
+  IGNITE_WITHDRAWALS_UNSUPPORTED, depositAmountProblems, depositChainNote, preferredDepositChain,
   depositableSymbols, useDepositRoutes, useIgniteEscrow,
 } from '../lib/ignite-escrow';
 import {
@@ -54,7 +54,11 @@ function CopyButton({ value }: { value: string }) {
   );
 }
 
-export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }) {
+export function IgniteDepositPanel({ initialSymbol, marketChainId }: {
+  initialSymbol?: string;
+  /** The chain the market being traded settles on, offered first. */
+  marketChainId?: number | null;
+}) {
   const { loading, config, error } = useIgniteEscrow(true);
   const symbols = useMemo(() => depositableSymbols(config), [config]);
   const [symbol, setSymbol] = useState(initialSymbol?.toUpperCase() ?? 'USDC');
@@ -78,8 +82,7 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
   useEffect(() => {
     if (!rails.length) { setChainId(null); return; }
     if (chainId !== null && rails.some(r => r.chainId === chainId)) return;
-    const usable = rails.find(r => answerFor(r.chainId).ok) ?? rails[0];
-    setChainId(usable.chainId);
+    setChainId(preferredDepositChain(rails, id => answerFor(id).ok, marketChainId));
   }, [rails, answerFor]);
 
   if (loading) {
@@ -170,6 +173,14 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
             {target.minimumHuman && <Row label="Minimum">{target.minimumHuman} {target.symbol}</Row>}
             <Row label="Credited after">{target.confirmations} confirmations</Row>
           </div>
+
+          {/* The one chain-specific rule: Ignite never merges LAX across
+              chains, and a market only spends LAX from its own. */}
+          {depositChainNote(target) && (
+            <div style={{ marginTop: 8, fontSize: 12, color: 'var(--amber, #fbbf24)', lineHeight: 1.5 }}>
+              {depositChainNote(target)}
+            </div>
+          )}
 
           <div style={{ marginTop: 10 }}>
             <label className="field-label">Check an amount</label>

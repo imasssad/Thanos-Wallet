@@ -10,10 +10,21 @@
  * these may not.
  *
  * The consequence is that trading needs Ignite to allow this origin in CORS.
- * Until they do, the browser cannot reach the trading API at all, and
- * `useIgniteReach` reports that honestly rather than leaving a button that
- * fails when pressed. The desktop build and the extension have no such
- * limit.
+ * Since 2026-12-10 it does, for https://thanos.fi and
+ * https://devapp.thanos.fi (`IGNITE_BROWSER_ORIGINS` in sdk-core), with
+ * every reply carrying the headers — so on those origins a 451 is now
+ * readable as a 451, and the wallet can finally tell "not in your region"
+ * from "not reachable". Anywhere else (localhost, a preview deployment) the
+ * browser still cannot read the trading API, and `useIgniteReach` reports
+ * that honestly rather than leaving a button that fails when pressed. The
+ * desktop build and the extension have no such limit.
+ *
+ * Ignite named two replies that still arrive without CORS headers: the 429
+ * its proxy sends on bursts of GET /v1/orders, and the brief 503 while the
+ * API restarts. To this page both look like a dead network. On an allowed
+ * origin, then, an unreadable reply means "wait and try again", and the
+ * hooks below do that a bounded number of times instead of declaring the
+ * browser shut out.
  *
  * The session token lives in memory only: it is a bearer for a custodial
  * account, and localStorage would leave it behind for the next person at
@@ -29,6 +40,7 @@ import {
   fetchIgniteOrders,
   fetchIgnitePortfolio,
   classifyReachFailure,
+  igniteAllowsBrowserOrigin,
   isSessionLive,
   placeIgniteOrder,
   signInToIgnite,
@@ -48,6 +60,24 @@ const TRADING_BASE = 'https://api.ignite.trade';
 /** The chain id put in the SIWE message. Lithosphere mainnet, the wallet's
  *  home chain; Ignite verifies the domain and the address, not this. */
 const SIWE_CHAIN_ID = 9005;
+
+/**
+ * Whether Ignite answers CORS for the page this is running on.
+ *
+ * Decides what an unreadable reply means: on an allowed origin it is one of
+ * the two header-less replies Ignite told us about (a rate-limit burst or a
+ * restart) and worth retrying; anywhere else it is the CORS wall itself and
+ * retrying cannot help.
+ */
+export function igniteBrowserOriginAllowed(): boolean {
+  return typeof window !== 'undefined' && igniteAllowsBrowserOrigin(window.location.origin);
+}
+
+/** How long to wait before re-asking after an unreadable reply, and how
+ *  many times. A restart is short and a rate-limit burst clears in seconds;
+ *  beyond this the screen says so and stops asking. */
+const UNREADABLE_RETRY_MS = 15_000;
+const UNREADABLE_RETRIES = 4;
 
 /* ───────────────────────────── session store ───────────────────────────── */
 
@@ -101,6 +131,9 @@ export interface ReachState {
   readonly markets: readonly IgniteMarket[];
   /** The venue's own reason, where it gave one worth showing. */
   readonly message: string | null;
+  /** Whether Ignite answers CORS for this page's origin. With `reach` of
+   *  `cors` this tells a passing fault (true) from the wall (false). */
+  readonly originAllowed: boolean;
 }
 
 /**
@@ -129,10 +162,14 @@ async function anythingAnswered(url: string): Promise<boolean> {
  * than hammered — the probe waits out Retry-After before trying again.
  */
 export function useIgniteReach(enabled: boolean): ReachState {
+  const originAllowed = igniteBrowserOriginAllowed();
   const [state, setState] = useState<ReachState>({
-    reach: enabled ? 'probing' : 'offline', markets: [], message: null,
+    reach: enabled ? 'probing' : 'offline', markets: [], message: null, originAllowed,
   });
   const [attempt, setAttempt] = useState(0);
+  /** Re-probes spent on unreadable replies, so a venue that stays silent
+   *  is not asked forever. */
+  const unreadableRetries = useRef(0);
 
   useEffect(() => {
     if (!enabled) return;
@@ -140,12 +177,16 @@ export function useIgniteReach(enabled: boolean): ReachState {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     void fetchIgniteMarkets({ apiBase: TRADING_BASE, timeoutMs: 8000 })
-      .then(markets => { if (!cancelled) setState({ reach: 'ok', markets, message: null }); })
+      .then(markets => {
+        if (cancelled) return;
+        unreadableRetries.current = 0;
+        setState({ reach: 'ok', markets, message: null, originAllowed });
+      })
       .then(undefined, async (e: unknown) => {
         if (cancelled) return;
         const message = describeIgniteFailure(e);
         if (e instanceof IgniteUnavailable && e.code === 'RATE_LIMITED') {
-          setState({ reach: 'down', markets: [], message });
+          setState({ reach: 'down', markets: [], message, originAllowed });
           // Back off for exactly as long as Ignite asked, then try once
           // more. Capped so a silly Retry-After cannot park the screen.
           const wait = Math.min(Math.max(e.retryAfterSeconds ?? 30, 1), 120);
@@ -158,7 +199,16 @@ export function useIgniteReach(enabled: boolean): ReachState {
         const answered = unreadable ? await anythingAnswered(`${TRADING_BASE}/v1/markets`) : false;
         if (cancelled) return;
         const reach = classifyReachFailure(e, answered);
-        setState({ reach, markets: [], message: reach === 'cors' || reach === 'offline' ? null : message });
+        setState({ reach, markets: [], message: reach === 'cors' || reach === 'offline' ? null : message, originAllowed });
+        /* Something answered and the browser would not show it. On an
+           origin Ignite allows, that is one of the two header-less replies
+           it told us about — a rate-limit burst or a restart — and both
+           pass, so ask again. On any other origin it is the CORS wall and
+           asking again changes nothing. */
+        if (reach === 'cors' && originAllowed && unreadableRetries.current < UNREADABLE_RETRIES) {
+          unreadableRetries.current += 1;
+          timer = setTimeout(() => { if (!cancelled) setAttempt(n => n + 1); }, UNREADABLE_RETRY_MS);
+        }
       });
 
     return () => { cancelled = true; if (timer) clearTimeout(timer); };
@@ -227,25 +277,55 @@ export function useIgniteAccount(session: IgniteSession | null): PortfolioState 
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [nonce, setNonce] = useState(0);
-  const refresh = useCallback(() => setNonce(n => n + 1), []);
+  const ordersRetries = useRef(0);
+  const refresh = useCallback(() => { ordersRetries.current = 0; setNonce(n => n + 1); }, []);
 
   useEffect(() => {
     if (!session) { setPortfolio(null); setOrders([]); setError(null); return; }
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     setLoading(true);
     const options = { apiBase: TRADING_BASE, session };
-    void Promise.all([
-      fetchIgnitePortfolio(session.address, options),
-      fetchIgniteOrders(options).catch(() => [] as IgniteOrder[]),
-    ])
-      .then(([p, o]) => { if (!cancelled) { setPortfolio(p); setOrders(o); setError(null); } })
+
+    /* The order list is read on its own so that its failure is seen. It
+       used to be folded into an empty list, which after placing an order
+       showed "no open orders" for an order that exists and cannot then be
+       cancelled from here. GET /v1/orders is also the route Ignite's proxy
+       rate-limits on bursts — with a 429 a browser cannot read — so a
+       failure keeps the list already on screen, says it is out of date,
+       and asks again after the wait Ignite named (or a short default). */
+    const orders = fetchIgniteOrders(options).then(
+      (o) => ({ ok: true as const, orders: o }),
+      (e: unknown) => ({ ok: false as const, error: e }),
+    );
+
+    void Promise.all([fetchIgnitePortfolio(session.address, options), orders])
+      .then(([p, o]) => {
+        if (cancelled) return;
+        setPortfolio(p);
+        if (o.ok) {
+          ordersRetries.current = 0;
+          setOrders(o.orders);
+          setError(null);
+          return;
+        }
+        if (o.error instanceof IgniteTradingError && o.error.status === 401) { clearIgniteSession(); return; }
+        const retryAfter = o.error instanceof IgniteUnavailable ? o.error.retryAfterSeconds : undefined;
+        const willRetry = ordersRetries.current < UNREADABLE_RETRIES;
+        setError(`Open orders may be out of date — ${describeIgniteFailure(o.error)}${willRetry ? ' Checking again shortly.' : ''}`);
+        if (willRetry) {
+          ordersRetries.current += 1;
+          const wait = Math.min(Math.max(retryAfter ?? UNREADABLE_RETRY_MS / 1000, 1), 120);
+          timer = setTimeout(() => { if (!cancelled) setNonce(n => n + 1); }, wait * 1000);
+        }
+      })
       .catch((e: unknown) => {
         if (cancelled) return;
         if (e instanceof IgniteTradingError && e.status === 401) clearIgniteSession();
         setError(describeIgniteFailure(e));
       })
       .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [session, nonce]);
 
   return { loading, portfolio, orders, error, refresh };
@@ -333,7 +413,12 @@ export function describeIgniteFailure(e: unknown): string {
       case 'RATE_LIMITED':
         return e.retryAfterSeconds ? `Ignite is busy — try again in ${e.retryAfterSeconds}s.` : 'Ignite is busy — try again shortly.';
       case 'TIMEOUT': return 'Ignite did not answer in time.';
-      default: return 'Could not reach Ignite from this browser.';
+      /* A dead read. On an origin Ignite allows, the likeliest cause is one
+         of its two header-less replies (a rate-limit burst, a restart), so
+         say that rather than blame the browser. */
+      default: return igniteBrowserOriginAllowed()
+        ? 'Ignite didn’t answer readably — it may be limiting requests or restarting.'
+        : 'Could not reach Ignite from this browser.';
     }
   }
   const named = describeTradingError(e);

@@ -221,7 +221,14 @@ export function IgniteSwapPanel() {
           textDecoration: 'underline',
         }}
       >{showDeposit ? 'Hide deposit details' : 'How to get funds into Ignite'}</button>
-      {showDeposit && <IgniteDepositPanel initialSymbol={route?.from}/>}
+      {showDeposit && (
+        <IgniteDepositPanel
+          initialSymbol={route?.from}
+          /* The market being traded settles on one chain, and for LAX that
+             is the only chain whose deposits it will spend. */
+          marketChainId={markets.find(m => m.symbol.toUpperCase() === (route?.tickerId ?? '').toUpperCase())?.chainId}
+        />
+      )}
     </div>
   );
 }
