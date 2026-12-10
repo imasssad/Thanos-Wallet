@@ -53,6 +53,12 @@ services:
       LAX_PRODUCT_CURRENCY: ${LAX_PRODUCT_CURRENCY:-USD}
       LAX_WEBHOOK_SECRET:  ${LAX_WEBHOOK_SECRET:-}
       INDEXER_URL:         ${INDEXER_URL:-http://indexer:4010}
+      # Which swap providers the clients may use (GET /swap-providers).
+      # Compose forwards only what it names, so this line is what lets the
+      # VPS .env switch it; the default stays off, and turning Ignite on is
+      # a deliberate change to that file.
+      SWAP_PROVIDER_IGNITE: ${SWAP_PROVIDER_IGNITE:-off}
+      SWAP_PROVIDER_MULTX:  ${SWAP_PROVIDER_MULTX:-on}
     # Remove dev volume mount — use built image only
     volumes: []
     # Expose only on localhost; use nginx reverse proxy in front for SSL
