@@ -177,8 +177,8 @@ test.describe('Swap — live Ignite prices', () => {
     await page.getByLabel('Swap from').selectOption('LAX');
     await page.getByLabel('Swap to').selectOption('JOT');
     await page.getByLabel(/Amount of/).fill('2');
-    await expect(page.getByText(/This book is thin/)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(/only 1 LAX of your amount would fill/)).toBeVisible();
+    await expect(page.getByText(/Thin book/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/only 1 LAX would fill/)).toBeVisible();
   });
 
   test('says plainly that trading is not open yet', async ({ page }) => {
@@ -187,8 +187,8 @@ test.describe('Swap — live Ignite prices', () => {
     // A wallet that sends funds to a custodial venue has to say so before,
     // not after. Which sentence it uses depends on whether the browser can
     // reach the trading API at all; withIgnite() leaves it as users have it.
-    await expect(page.getByText(/can’t reach its trading API from this device/)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(/depositing\s+into Ignite’s custody/)).toBeVisible();
+    await expect(page.getByText(/can’t reach its trading API/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/deposit into its custody first/)).toBeVisible();
   });
 
   test('stays behind the server flag: off means the old placeholder', async ({ page }) => {
@@ -205,7 +205,7 @@ test.describe('Swap — trading on Ignite', () => {
     await openSwap(page);
     // Whatever the reason, the screen must not claim the region is the
     // problem when it has not heard that from Ignite.
-    await expect(page.getByText(/can’t reach its trading API from this device/)).toBeVisible();
+    await expect(page.getByText(/can’t reach its trading API/)).toBeVisible();
     await expect(page.getByText(/isn’t available in your region/)).toHaveCount(0);
     // The price half keeps working regardless.
     await page.getByLabel(/^Amount of /).fill('100');
@@ -282,7 +282,7 @@ test.describe('Swap — trading on Ignite', () => {
     await page.getByLabel(/^Amount of /).fill('100');
     await page.getByRole('button', { name: /Place buy order/ }).click();
     await page.getByRole('button', { name: 'Confirm order' }).click();
-    await expect(page.getByText(/only trade LAX it can trace/)).toBeVisible();
+    await expect(page.getByText(/only trades LAX traceable to this market/)).toBeVisible();
   });
 
   test('lists an open order and cancels it', async ({ page }) => {
@@ -320,7 +320,7 @@ test.describe('Swap — depositing into Ignite', () => {
     await expect(page.getByText('12 confirmations')).toBeVisible();
     // The warnings that belong to an address someone can send to.
     await expect(page.getByText(/Send USDC on ethereum and nothing else/)).toBeVisible();
-    await expect(page.getByText(/publishes no endpoint for starting a withdrawal/).first()).toBeVisible();
+    await expect(page.getByText(/publishes no withdrawal endpoint/).first()).toBeVisible();
   });
 
   test('checks an amount against the venue’s minimum before anything is sent', async ({ page }) => {
@@ -332,7 +332,7 @@ test.describe('Swap — depositing into Ignite', () => {
     await page.getByLabel(/Amount of USDC to deposit/).fill('1');
     await expect(page.getByText(/smallest USDC deposit on ethereum is 5/)).toBeVisible();
     await page.getByLabel(/Amount of USDC to deposit/).fill('5');
-    await expect(page.getByText(/meets Ignite’s minimum/)).toBeVisible();
+    await expect(page.getByText(/Meets Ignite’s minimum/)).toBeVisible();
   });
 
   /* The case this screen exists to get right: Ignite lists LAX on
@@ -346,9 +346,9 @@ test.describe('Swap — depositing into Ignite', () => {
     await page.getByLabel('Asset to deposit').selectOption('LAX');
     await page.getByLabel('Chain to deposit on').selectOption('9005');
 
-    await expect(page.getByText(/The wallet can’t set this deposit up/)).toBeVisible();
-    await expect(page.getByText(/publishes no contract address for it/)).toBeVisible();
-    await expect(page.getByText(/not refunded by anything the wallet controls/)).toBeVisible();
+    await expect(page.getByText(/Can’t set this deposit up/)).toBeVisible();
+    await expect(page.getByText(/no contract address/)).toBeVisible();
+    await expect(page.getByText(/nothing refunds a deposit/)).toBeVisible();
     await expect(page.getByText('0x645F6b116a33b3939541063ffc7a42D4E34F8Fdd')).toHaveCount(0);
 
     // The same asset on a chain Ignite describes properly still works.
@@ -385,11 +385,12 @@ test.describe('Swap — sending a deposit from the wallet', () => {
     // again in the confirmation, so it is never approved unseen.
     await expect(page.getByText('0x01dDd01Ba9C32795a39cfDa71184958d47E0a08E')).toHaveCount(2);
     await expect(page.getByText('0x01dDd01Ba9C32795a39cfDa71184958d47E0a08E').last()).toBeVisible();
-    await expect(page.getByText(/Ignite’s escrow, not an address of yours/)).toBeVisible();
-    await expect(page.getByText(/credits the account that sends/)).toBeVisible();
+    await expect(page.getByText(/Ignite’s escrow, not yours/)).toBeVisible();
+    await expect(page.getByText(/credits the sender/)).toBeVisible();
     await expect(page.getByText(/This leaves self-custody/)).toBeVisible();
-    // Said in the confirmation as well as the standing notice below it.
-    await expect(page.getByText(/publishes no endpoint for starting a withdrawal/)).toHaveCount(2);
+    // The standing notice below carries the withdrawal line; the
+    // confirmation now says it in its own words, so this stays at one.
+    await expect(page.getByText(/publishes no withdrawal endpoint/)).toHaveCount(1);
 
     // And it is still only a confirmation: nothing has been sent.
     await expect(page.getByRole('button', { name: 'Send deposit' })).toBeVisible();
@@ -417,7 +418,7 @@ test.describe('Swap — sending a deposit from the wallet', () => {
     await page.getByRole('button', { name: 'How to get funds into Ignite' }).click();
     await page.getByLabel('Asset to deposit').selectOption('LAX');
     await page.getByLabel('Chain to deposit on').selectOption('9005');
-    await expect(page.getByText(/The wallet can’t set this deposit up/)).toBeVisible();
+    await expect(page.getByText(/Can’t set this deposit up/)).toBeVisible();
     await expect(page.getByRole('button', { name: /from this wallet/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Send deposit' })).toHaveCount(0);
   });

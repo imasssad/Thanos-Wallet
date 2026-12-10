@@ -125,7 +125,17 @@ export function IgniteSwapPanel() {
 
       <label className="field-label">To</label>
       <div style={{ display: 'flex', gap: 8 }}>
-        <CoinSelect items={items(toOptions)} value={to} onChange={setTo} style={{ flex: '0 0 138px' }}/>
+        {/* One entry is normal rather than broken: most of Ignite's book is
+            paired against LAX, so plenty of assets have exactly one market.
+            Saying so beats a lone row that reads like a failed load. */}
+        <CoinSelect
+          items={items(toOptions).map(i => (
+            toOptions.length === 1 ? { ...i, sub: `Ignite’s only ${from} market` } : i
+          ))}
+          value={to}
+          onChange={setTo}
+          style={{ flex: '0 0 138px' }}
+        />
         <div
           className="field-input"
           title={quote?.receive}
@@ -153,7 +163,7 @@ export function IgniteSwapPanel() {
           <Row label="Book levels used" muted>{quote.levels}</Row>
           {!quote.complete && (
             <div style={{ marginTop: 8, fontSize: 12, color: 'var(--yellow, #eab308)', lineHeight: 1.5 }}>
-              This book is thin: only {forDisplay(quote.spend)} {from} of your amount would fill at these prices.
+              Thin book — only {forDisplay(quote.spend)} {from} would fill at these prices.
             </div>
           )}
         </div>
@@ -172,25 +182,24 @@ export function IgniteSwapPanel() {
         }}>
           <strong style={{ color: 'var(--text-primary)' }}>{
             reach === 'restricted' ? 'Prices are live from Ignite. Trading isn’t available in your region.'
-              : reach === 'offline' ? 'Prices are live from Ignite. The wallet can’t reach its trading API from this device.'
+              : reach === 'offline' ? 'Prices are live from Ignite. The wallet can’t reach its trading API.'
               : reach === 'cors' ? 'Prices are live from Ignite. The wallet couldn’t read its trading API’s reply.'
               : reach === 'down' ? 'Prices are live from Ignite. Its trading API isn’t accepting orders right now.'
               : 'Prices are live from Ignite.'
           }</strong>
           <div style={{ marginTop: 4 }}>
             {reach === 'restricted'
-              ? 'Ignite decides where it may be used from your own connection, and it has declined this one. Prices stay visible.'
+              ? 'Ignite declined this connection. Prices stay visible.'
               : reach === 'down'
-                ? (reachMessage ?? 'Ignite answered, but not with something the wallet can trade against.')
+                ? (reachMessage ?? 'Ignite answered, but not with anything tradable.')
                 : reach === 'offline'
-                  ? 'Nothing answered at api.ignite.trade. Check the connection and reopen this screen.'
+                  ? 'Nothing answered at api.ignite.trade.'
                   : reach === 'cors'
-                    ? 'Something answered but the reply could not be read. Please report this — it is a bug in the build, not something you can fix.'
-                    : 'Checking whether Ignite will accept trades from here…'}
+                    ? 'A reply came back unreadable — please report this.'
+                    : 'Checking whether Ignite accepts trades from here…'}
           </div>
           <div style={{ marginTop: 4 }}>
-            Ignite is an order book that holds funds while they trade: trading there means depositing
-            into Ignite’s custody first, and withdrawing afterwards.
+            Ignite holds funds while they trade — deposit into its custody first.
           </div>
         </div>
       )}

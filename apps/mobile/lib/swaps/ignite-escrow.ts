@@ -28,7 +28,7 @@ import { SwapResponseInvalid } from './validate';
  * implying the feature is merely unfinished.
  */
 export const IGNITE_WITHDRAWALS_UNSUPPORTED =
-  'Ignite publishes no endpoint for starting a withdrawal, so the wallet cannot make one. Funds are withdrawn from Ignite’s own site.';
+  'Ignite publishes no withdrawal endpoint, so withdrawals happen on Ignite’s own site.';
 
 export interface EscrowAsset {
   readonly symbol: string;
@@ -252,7 +252,7 @@ export function depositTargetFor(
       ok: false,
       refusal: {
         code: 'NO_TOKEN_ADDRESS',
-        reason: `Ignite lists ${asset.symbol} on ${rail.chain} but publishes no contract address for it, so the wallet cannot build the transfer. Ask Ignite which contract this deposit expects.`,
+        reason: `Ignite lists ${asset.symbol} on ${rail.chain} with no contract address, so the wallet cannot build the transfer. Ask Ignite which contract it expects.`,
       },
     };
   }
@@ -326,7 +326,7 @@ export function depositAmountProblems(amount: string, target: DepositTarget): st
   if (toScaledBigInt(amount, target.decimals) <= 0n) problems.push('The amount must be above zero.');
   if (target.minimumHuman && compareDecimalStrings(amount, target.minimumHuman) < 0) {
     problems.push(
-      `Ignite’s smallest ${target.symbol} deposit on ${target.chain} is ${target.minimumHuman}. A smaller transfer can be lost.`,
+      `Ignite’s smallest ${target.symbol} deposit on ${target.chain} is ${target.minimumHuman}. Less can be lost.`,
     );
   }
   return problems;

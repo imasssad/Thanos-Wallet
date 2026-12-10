@@ -139,7 +139,7 @@ export function IgniteSwapPanel() {
             value: s,
             label: s,
             sym: s,
-            sub: toOptions.length === 1 ? `Ignite's only ${from} market` : undefined,
+            sub: toOptions.length === 1 ? `Ignite’s only ${from} market` : undefined,
           }))}
           style={{ flex: '0 0 124px' }}
         />

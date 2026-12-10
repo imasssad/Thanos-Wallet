@@ -188,7 +188,7 @@ describe('fetching', () => {
 
 describe('withdrawals', () => {
   it('says why the wallet cannot make one, rather than implying it is unfinished', () => {
-    expect(IGNITE_WITHDRAWALS_UNSUPPORTED).toMatch(/publishes no endpoint/);
+    expect(IGNITE_WITHDRAWALS_UNSUPPORTED).toMatch(/publishes no withdrawal endpoint/);
     // The rails advertise withdrawals; that is not the same as an API.
     expect(railFor(config, 1)!.withdrawalsEnabled).toBe(true);
   });
