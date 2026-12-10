@@ -259,9 +259,15 @@ const priceWorker = new Worker<PriceRefreshJob>(
     const igniteOwned = new Set<string>(IGNITE_PRICED_SYMBOLS);
     try {
       const fromIgnite = await fetchIgniteUsdPrices();
+      /* Everything Ignite priced goes in, whether or not it is in
+         `requested`. The repeatable job's payload was stored by whichever
+         worker first registered it, so an older one names none of the
+         symbols added here (FGPT, MUSA, TUA, HEX, ONE, XRP, USDT, USDC) —
+         filtering by it would silently drop them from the cache. A symbol
+         the venue trades is a symbol the wallet needs priced. */
       for (const [sym, price] of Object.entries(fromIgnite)) {
         igniteOwned.add(sym);
-        if (requested.includes(sym)) result.bySymbol[sym] = price.usd;
+        result.bySymbol[sym] = price.usd;
       }
       flog.info({ count: Object.keys(fromIgnite).length }, 'ignite prices read');
     } catch (err) {
