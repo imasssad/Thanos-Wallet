@@ -59,15 +59,22 @@ export type Token = {
 };
 
 /**
- * Pricing rules (per client spec):
- *   LAX    = hard-coded $1.0001 always
- *   LITHO  = fixed $8.82 (client-set 2026-06-17) until oracle wired
- *   JOT    = placeholder $0.50 until oracle wired
- *   IMAGE  = fetched live (CoinGecko id 'imagen-ai' — confirmed by Ignite team)
- *   LitBTC = fetched live (tracks BTC via CoinGecko)
- *   FGPT   = fetched live (symbol lookup on CoinGecko, falls back to placeholder)
- *   COLLE  = fetched live (symbol lookup on CoinGecko, falls back to placeholder)
- * See apps/web/lib/pricing.ts for the fetcher + cache.
+ * Pricing rules:
+ *   LAX, LITHO, JOT, FGPT, MUSA, IMAGE, COLLE — priced live from Ignite's
+ *     own book and from nothing else. `priceUsd: 0` below means exactly
+ *     that: this table holds no price for them, and a screen shows "—"
+ *     until Ignite answers. The old constants (LAX pegged at 1.0001, LITHO
+ *     fixed at 8.82, JOT a 0.50 placeholder) are gone — Ignite had LITHO
+ *     near 6.80 and JOT near 0.099, so they were not cautious, they were
+ *     wrong.
+ *   LitBTC, SOL, BTC, ATOM — fetched live from CoinGecko; Ignite does not
+ *     list them. The numbers here are a pre-fetch placeholder only.
+ * See apps/web/lib/pricing.ts for the fetcher + cache, and
+ * packages/sdk-core/src/swaps/ignite-pricing.ts for the Ignite half.
+ *
+ * A `priceUsd` of 0 is the "no static price" marker: every fallback path
+ * must read it as unknown and render "—", never as $0.00 and never as a
+ * number of its own.
  */
 export const TOKENS: Token[] = [
   {
@@ -78,7 +85,7 @@ export const TOKENS: Token[] = [
     decimals: 18,
     color: '#3b7af7',
     icon: '/images/tokens/litho.png',  // 2026-06 client icon pack (sized to match BTC etc.)
-    priceUsd: 8.82,        // fixed per client (2026-06-17, was 8.60) — see pricing.ts
+    priceUsd: 0,            // no static price — Ignite prices LITHO (see pricing.ts)
     balance: '0',
     change24h: 0,
   },
@@ -102,7 +109,7 @@ export const TOKENS: Token[] = [
     decimals: 18,
     color: '#ef4444',       // red — matches the Jot-red coin Esha pinned (2026-06)
     icon: '/images/tokens/jot.png',
-    priceUsd: 0.50,         // placeholder — see pricing.ts
+    priceUsd: 0,            // no static price — Ignite prices JOT (see pricing.ts)
     balance: '0',
     change24h: 0,
   },
@@ -123,7 +130,7 @@ export const TOKENS: Token[] = [
     decimals: 18,
     color: '#2f6bff',       // blue — matches the full-bg lax.png coin
     icon: '/images/tokens/lax.png',
-    priceUsd: 1.0001,       // HARD-CODED — never fetched. see pricing.ts
+    priceUsd: 0,            // no static price — Ignite prices LAX (see pricing.ts)
     balance: '0',
     change24h: 0,
   },
@@ -136,7 +143,7 @@ export const TOKENS: Token[] = [
     decimals: 18,
     color: '#29b6d8',       // teal — matches the colle.png circuit accent
     icon: '/images/tokens/colle.png',
-    priceUsd: 0.020,        // fetched live — pricing.ts overrides this on load
+    priceUsd: 0,            // no static price — Ignite prices COLLE (see pricing.ts)
     balance: '0',
     change24h: 0,
   },
@@ -148,7 +155,7 @@ export const TOKENS: Token[] = [
     decimals: 18,
     color: '#22d3ee',
     icon: '/images/tokens/image.png',  // 2026-06 client icon pack
-    priceUsd: 0.0000115,    // fallback — live via CoinGecko id 'imagen-ai' (pricing.ts)
+    priceUsd: 0,            // no static price — Ignite prices IMAGE (see pricing.ts)
     balance: '0',
     change24h: 0,
   },
@@ -164,7 +171,7 @@ export const TOKENS: Token[] = [
     decimals: 18,
     color: '#a855f7',
     icon: '/images/tokens/fgpt.png',   // real FGPT mark from the 2026-06 client icon pack
-    priceUsd: 0.015,
+    priceUsd: 0,            // no static price — Ignite prices FGPT (see pricing.ts)
     balance: '0',
     change24h: 0,
   },
@@ -178,7 +185,7 @@ export const TOKENS: Token[] = [
     decimals: 18,
     color: '#a855f7',
     icon: '/images/tokens/musa.png',   // 2026-06 client icon pack
-    priceUsd: 0.01,
+    priceUsd: 0,            // no static price — Ignite prices MUSA (see pricing.ts)
     balance: '0',
     change24h: 0,
   },

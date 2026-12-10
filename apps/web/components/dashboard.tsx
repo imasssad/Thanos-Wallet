@@ -66,7 +66,11 @@ function projectActivity(item: IndexerActivityItem & { local?: boolean }) {
     // History spans every network — say which (ETH on Base vs on Ethereum).
     network: item.network ?? (item.chainId != null ? getEvmChainMerged(item.chainId)?.name : undefined),
     date:   item.ts ? new Date(item.ts).toLocaleDateString() : '—',
-    price:  canon ? withCurrencyAffix(convertFromUsd(canon.priceUsd).toLocaleString('en-US', { maximumFractionDigits: 4 })) : '—',
+    // priceUsd 0 is this table's "no static price" marker (Ignite prices
+    // it), so it reads "—" rather than a zero.
+    price:  canon && canon.priceUsd > 0
+      ? withCurrencyAffix(convertFromUsd(canon.priceUsd).toLocaleString('en-US', { maximumFractionDigits: 4 }))
+      : '—',
     status: item.status === 'pending' ? 'Pending' : item.status === 'failed' ? 'Failed' : 'Completed',
     amount: `${isOut ? '-' : '+'}${amountStr} ${item.symbol}`,
     pos:    !isOut,
