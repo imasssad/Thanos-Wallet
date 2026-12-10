@@ -305,7 +305,7 @@ and the override `node-forge@<=1.4.0: ^1.4.1` now pins to it directly.
   through this codebase's usage. Re-check this entry if either service ever
   migrates to zod v4 or imports the `zod/v4` subpath.
 
-### `tar <8.0.0` — archive-extraction advisories (19, accepted 2026-12-03 / 2026-12-05)
+### `tar <8.0.0` — archive-extraction advisories (21, accepted 2026-12-03 / 2026-12-05 / 2026-12-10)
 
 [GHSA-25mm-r35j-6hgm](https://github.com/advisories/GHSA-25mm-r35j-6hgm),
 [GHSA-mhqm-9wj8-w7r4](https://github.com/advisories/GHSA-mhqm-9wj8-w7r4),
@@ -325,18 +325,33 @@ and the override `node-forge@<=1.4.0: ^1.4.1` now pins to it directly.
 [GHSA-72fp-85cc-g945](https://github.com/advisories/GHSA-72fp-85cc-g945),
 [GHSA-xm6h-2993-3ch9](https://github.com/advisories/GHSA-xm6h-2993-3ch9),
 [GHSA-9hmx-4f52-v64x](https://github.com/advisories/GHSA-9hmx-4f52-v64x),
-[GHSA-9239-v992-p74f](https://github.com/advisories/GHSA-9239-v992-p74f)
+[GHSA-9239-v992-p74f](https://github.com/advisories/GHSA-9239-v992-p74f),
+[GHSA-5qxq-cgm8-6j7r](https://github.com/advisories/GHSA-5qxq-cgm8-6j7r),
+[GHSA-343g-5v7x-x325](https://github.com/advisories/GHSA-343g-5v7x-x325)
 
 GHSA-9239-v992-p74f (published 2026-12-05, added the same day) is a memory
 denial of service: tar's `maxDecompressionRatio` guard runs after zlib has
 already inflated a chunk, so a crafted 65 KB archive passed to `tar.x()` /
 `tar.t()` can exhaust memory. Same consumers, same reasoning as the rest.
 
+GHSA-5qxq-cgm8-6j7r and GHSA-343g-5v7x-x325 (added 2026-12-10, after they
+turned main's audit red) are one pair: a deep or uncapped symlink `linkpath`
+makes `getDirs` quadratic during async path reservation, so extracting a
+crafted archive exhausts the heap in a way the caller cannot catch
+(CWE-400/407, both unscored). Denial of service on a build machine, same
+consumers and same reasoning again — and like the rest, fixed only in tar 8.
+
 - **Fixed only in tar 8.** The `tar` override is at `^7.5.24`, which clears
   the one advisory with a 7.x fix (GHSA-ph3c-p786-j4rp). Every consumer
   declares `tar@^6`; the override already lifts them a major, and forcing
   tar 8 would push them two majors past their range — onto the Expo/EAS
   mobile build and electron-builder packaging, which CI does not exercise.
+  Checked again on 2026-12-10: `node-gyp@13.2.0` now declares `tar@^8.0.2`,
+  but `@mapbox/node-pre-gyp@2.0.3` still declares `^7.4.0` and
+  `app-builder-lib@26.18.0` `^7.5.7`, so the trigger below is only partly
+  met. tar 8 also sets `engines.node >= 22`, and the mobile workflows
+  (`mobile-apk`, `mobile-build`, `mobile-release`, `ios-local-build`) run on
+  Node 20.
 - **Where it's used:** extraction tooling only.
   - 126 of the 127 audit paths: `@trezor/connect` → `@trezor/env-utils` →
     (optional peer) `expo-constants` → `expo` → `@expo/cli` (directly and via
