@@ -67,7 +67,7 @@ export function IgniteSwapPanel() {
   const route: IgniteRoute | null = useMemo(() => findRoute(routes, from, to), [routes, from, to]);
   /** Whether this browser can reach Ignite's trading API at all. The price
    *  side goes through our proxy; trading cannot (see lib/ignite-trading). */
-  const { reach, markets, message: reachMessage } = useIgniteReach(true);
+  const { reach, markets, message: reachMessage, originAllowed } = useIgniteReach(true);
   const { loading, quote, error } = useIgniteQuote(route, amount, true);
   /** The market's own base and quote, for any line that quotes a price in
    *  the book's terms rather than the user's direction. */
@@ -186,6 +186,10 @@ export function IgniteSwapPanel() {
               : reach === 'offline' ? 'Prices are live from Ignite. The wallet can’t reach its trading API.'
               : reach === 'down' ? 'Prices are live from Ignite. Its trading API isn’t accepting orders right now.'
               : reach === 'probing' ? 'Prices are live from Ignite.'
+              /* What is left is a reply the browser would not show us. On
+                 thanos.fi that is a passing fault; anywhere else it is the
+                 CORS wall, and the old sentence is still exactly true. */
+              : originAllowed ? 'Prices are live from Ignite. Its trading API didn’t answer readably.'
               : 'Prices are live from Ignite. Trading isn’t open in this browser yet.'
           }</strong>
           <div style={{ marginTop: 4 }}>
@@ -197,7 +201,9 @@ export function IgniteSwapPanel() {
                   ? 'Nothing answered at api.ignite.trade.'
                   : reach === 'probing'
                     ? 'Checking whether Ignite accepts trades from this browser…'
-                    : 'Ignite’s trading API refuses browser requests from this domain, so the wallet can’t sign in here — or tell whether your region would be allowed.'}
+                    : originAllowed
+                      ? 'Usually a rate limit or a restart on Ignite’s side. Checking again shortly.'
+                      : 'Ignite accepts browser trading only from thanos.fi, so the wallet can’t sign in from this address — or tell whether your region would be allowed.'}
           </div>
           <div style={{ marginTop: 4 }}>
             Ignite holds funds while they trade — deposit into its custody first.
@@ -218,7 +224,14 @@ export function IgniteSwapPanel() {
           textDecoration: 'underline',
         }}
       >{showDeposit ? 'Hide deposit details' : 'How to get funds into Ignite'}</button>
-      {showDeposit && <IgniteDepositPanel initialSymbol={route?.from}/>}
+      {showDeposit && (
+        <IgniteDepositPanel
+          initialSymbol={route?.from}
+          /* The market being traded settles on one chain, and for LAX that
+             is the only chain whose deposits it will spend. */
+          marketChainId={markets.find(m => m.symbol.toUpperCase() === (route?.tickerId ?? '').toUpperCase())?.chainId}
+        />
+      )}
     </>
   );
 }

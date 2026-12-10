@@ -227,6 +227,11 @@ export interface PortfolioState {
   readonly refresh: () => void;
 }
 
+/** How long to wait before re-reading the order list after a failure
+ *  that named no wait of its own, and how many times to try. */
+const ORDERS_RETRY_SECONDS = 15;
+const ORDERS_RETRIES = 4;
+
 /** Balances and open orders for the signed-in wallet. */
 export function useIgniteAccount(session: IgniteSession | null): PortfolioState {
   const [portfolio, setPortfolio] = useState<IgnitePortfolio | null>(null);
@@ -234,25 +239,55 @@ export function useIgniteAccount(session: IgniteSession | null): PortfolioState 
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [nonce, setNonce] = useState(0);
-  const refresh = useCallback(() => setNonce(n => n + 1), []);
+  const ordersRetries = useRef(0);
+  const refresh = useCallback(() => { ordersRetries.current = 0; setNonce(n => n + 1); }, []);
 
   useEffect(() => {
     if (!session) { setPortfolio(null); setOrders([]); setError(null); return; }
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     setLoading(true);
     const options = { apiBase: TRADING_BASE, session };
-    void Promise.all([
-      fetchIgnitePortfolio(session.address, options),
-      fetchIgniteOrders(options).catch(() => [] as IgniteOrder[]),
-    ])
-      .then(([p, o]) => { if (!cancelled) { setPortfolio(p); setOrders(o); setError(null); } })
+
+    /* The order list is read on its own so that its failure is seen. It
+       used to be folded into an empty list, which after placing an order
+       showed "no open orders" for an order that exists and cannot then be
+       cancelled from here. GET /v1/orders is also the route Ignite's proxy
+       rate-limits on bursts (their note, 2026-12-10), so a failure keeps
+       the list already on screen, says it is out of date, and asks again
+       after the wait Ignite named, or a short default. */
+    const orders = fetchIgniteOrders(options).then(
+      (o) => ({ ok: true as const, orders: o }),
+      (e: unknown) => ({ ok: false as const, error: e }),
+    );
+
+    void Promise.all([fetchIgnitePortfolio(session.address, options), orders])
+      .then(([p, o]) => {
+        if (cancelled) return;
+        setPortfolio(p);
+        if (o.ok) {
+          ordersRetries.current = 0;
+          setOrders(o.orders);
+          setError(null);
+          return;
+        }
+        if (o.error instanceof IgniteTradingError && o.error.status === 401) { clearIgniteSession(); return; }
+        const retryAfter = o.error instanceof IgniteUnavailable ? o.error.retryAfterSeconds : undefined;
+        const willRetry = ordersRetries.current < ORDERS_RETRIES;
+        setError(`Open orders may be out of date — ${describeIgniteFailure(o.error)}${willRetry ? ' Checking again shortly.' : ''}`);
+        if (willRetry) {
+          ordersRetries.current += 1;
+          const wait = Math.min(Math.max(retryAfter ?? ORDERS_RETRY_SECONDS, 1), 120);
+          timer = setTimeout(() => { if (!cancelled) setNonce(n => n + 1); }, wait * 1000);
+        }
+      })
       .catch((e: unknown) => {
         if (cancelled) return;
         if (e instanceof IgniteTradingError && e.status === 401) clearIgniteSession();
         setError(describeIgniteFailure(e));
       })
       .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [session, nonce]);
 
   return { loading, portfolio, orders, error, refresh };

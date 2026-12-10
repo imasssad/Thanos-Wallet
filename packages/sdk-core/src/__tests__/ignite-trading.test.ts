@@ -22,6 +22,8 @@ import {
   isMultipleOf,
   isSessionLive,
   placeIgniteOrder,
+  IGNITE_BROWSER_ORIGINS,
+  igniteAllowsBrowserOrigin,
   signInToIgnite,
   spendableLaxBalance,
   toWireNumber,
@@ -221,8 +223,12 @@ describe('sign-in', () => {
     expect(session.address).toBe(address);
     expect(session.expiresAt).toBeGreaterThan(Date.now());
     // The verify call carries the same message that was signed.
-    const body = JSON.parse(String(fetchImpl.mock.calls[1][1]?.body)) as { message: string };
+    const body = JSON.parse(String(fetchImpl.mock.calls[1][1]?.body)) as { message: string; address: string };
     expect(body.message).toBe(signed);
+    // Ignite checks that the address line matches the address sent beside
+    // it (confirmed 2026-12-10), so the two must be the same string.
+    expect(signed.split('\n')[1]).toBe(address);
+    expect(body.address).toBe(address);
   });
 
   it('refuses a wallet that returns no signature', async () => {
@@ -336,6 +342,36 @@ describe('reading the account', () => {
       count: 2,
     }));
     await expect(cancelAllIgniteOrders({ session: SESSION, fetchImpl: fetchImpl as never })).resolves.toEqual(['a', 'b']);
+  });
+});
+
+/* Ignite answers CORS for two origins (confirmed and checked live on
+   2026-12-10). CORS compares origins exactly, so this must too: a near
+   miss that passed here would show a sign-in button the browser then
+   cannot use. */
+describe('browser origins Ignite accepts', () => {
+  it('accepts the two it named', () => {
+    expect(igniteAllowsBrowserOrigin('https://thanos.fi')).toBe(true);
+    expect(igniteAllowsBrowserOrigin('https://devapp.thanos.fi')).toBe(true);
+    expect(IGNITE_BROWSER_ORIGINS).toHaveLength(2);
+  });
+
+  it('refuses everything that is not exactly one of them', () => {
+    for (const origin of [
+      'http://thanos.fi',                 // plain http is another origin
+      'https://www.thanos.fi',            // so is a subdomain
+      'https://thanos.fi:8443',           // and a port
+      'https://thanos.fi.evil.example',
+      'https://evil.example',
+      'http://localhost:3000',
+      'null', '', null, undefined,
+    ]) {
+      expect(igniteAllowsBrowserOrigin(origin)).toBe(false);
+    }
+  });
+
+  it('tolerates the casing and trailing slash a caller might hand it', () => {
+    expect(igniteAllowsBrowserOrigin('HTTPS://Thanos.fi/')).toBe(true);
   });
 });
 

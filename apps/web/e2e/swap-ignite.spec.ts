@@ -335,6 +335,23 @@ test.describe('Swap — depositing into Ignite', () => {
     await expect(page.getByText(/Meets Ignite’s minimum/)).toBeVisible();
   });
 
+  /* Ignite keeps LAX apart by chain and a market only spends its own
+     chain's (their note, 2026-12-10). Deposited on the wrong chain it is
+     credited, refused by the market the user wanted, and cannot be
+     withdrawn from here — so the screen says so before the transfer. */
+  test('says LAX only trades on the chain it was deposited on', async ({ page }) => {
+    await withIgnite(page);
+    await openSwap(page);
+    await page.getByRole('button', { name: 'How to get funds into Ignite' }).click();
+    await page.getByLabel('Asset to deposit').selectOption('LAX');
+    await page.getByLabel('Chain to deposit on').selectOption('1');
+    await expect(page.getByText(/LAX deposited on ethereum only trades in Ignite’s ethereum markets/)).toBeVisible();
+
+    // Not said for an asset the rule does not apply to.
+    await page.getByLabel('Asset to deposit').selectOption('USDC');
+    await expect(page.getByText(/only trades in Ignite’s/)).toHaveCount(0);
+  });
+
   /* The case this screen exists to get right: Ignite lists LAX on
      Lithosphere as an ERC-20 with no contract, and the LAX there is not an
      ERC-20 at all. A deposit screen that showed an address anyway would be
