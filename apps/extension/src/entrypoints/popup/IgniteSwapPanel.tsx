@@ -10,11 +10,11 @@
  *
  * Mirrors apps/web and apps/desktop's panel; the arithmetic, the route list
  * and the error wording are sdk-core's, shared by all three. The popup keeps
- * its own controls — a native <select> beside a TokenAvatar is what every
- * other sheet here uses.
+ * its own controls — the popup's CoinSelect, which draws a token logo beside
+ * each ticker where a native <select> cannot.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { TokenAvatar } from './TokenAvatar';
+import { CoinSelect } from './CoinSelect';
 import {
   findRoute, forDisplay, routeTargets, useIgnitePairs, useIgniteQuote, type IgniteRoute,
 } from '../../lib/ignite-prices';
@@ -94,16 +94,13 @@ export function IgniteSwapPanel() {
     <div className="modal-body">
       <label className="field-label">FROM</label>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-        <TokenAvatar sym={from} color="var(--blue, #3b7af7)"/>
-        <select
-          className="field"
-          style={{ width: 92 }}
-          aria-label="Swap from"
+        <CoinSelect
+          ariaLabel="Swap from"
           value={from}
-          onChange={e => setFrom(e.target.value)}
-        >
-          {symbols.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
+          onChange={setFrom}
+          items={symbols.map(s => ({ value: s, label: s, sym: s }))}
+          style={{ flex: '0 0 124px' }}
+        />
         <input
           className="field"
           type="number"
@@ -131,16 +128,13 @@ export function IgniteSwapPanel() {
 
       <label className="field-label">TO</label>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-        <TokenAvatar sym={to} color="var(--blue, #3b7af7)"/>
-        <select
-          className="field"
-          style={{ width: 92 }}
-          aria-label="Swap to"
+        <CoinSelect
+          ariaLabel="Swap to"
           value={to}
-          onChange={e => setTo(e.target.value)}
-        >
-          {toOptions.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
+          onChange={setTo}
+          items={toOptions.map(s => ({ value: s, label: s, sym: s }))}
+          style={{ flex: '0 0 124px' }}
+        />
         <div
           className="field"
           title={quote?.receive}

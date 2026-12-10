@@ -13,6 +13,7 @@
  * with the address in front of them.
  */
 import React, { useEffect, useMemo, useState } from 'react';
+import { CoinSelect } from './CoinSelect';
 import {
   IGNITE_WITHDRAWALS_UNSUPPORTED, depositAmountProblems,
   depositableSymbols, useDepositRoutes, useIgniteEscrow,
@@ -104,28 +105,29 @@ export function IgniteDepositPanel({ initialSymbol }: { initialSymbol?: string }
     <div style={{ marginTop: 14 }}>
       <label className="field-label">Deposit</label>
       <div style={{ display: 'flex', gap: 8 }}>
-        <select
-          className="field"
-          aria-label="Asset to deposit"
+        <CoinSelect
+          ariaLabel="Asset to deposit"
           value={symbol}
-          onChange={e => setSymbol(e.target.value)}
-          style={{ flex: '0 0 120px', fontWeight: 700 }}
-        >
-          {symbols.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <select
-          className="field"
-          aria-label="Chain to deposit on"
-          value={chainId ?? ''}
-          onChange={e => setChainId(Number(e.target.value))}
+          onChange={setSymbol}
+          items={symbols.map(s => ({ value: s, label: s, sym: s }))}
+          style={{ flex: '0 0 124px' }}
+        />
+        {/* A chain Ignite cannot take this asset on stays selectable, and
+            is marked. Disabling it would tidy the list at the cost of the
+            explanation below — which is the part that tells someone not to
+            send Lithosphere LAX by hand. */}
+        <CoinSelect
+          ariaLabel="Chain to deposit on"
+          value={chainId === null ? '' : String(chainId)}
+          onChange={v => setChainId(Number(v))}
+          placeholder="Network"
+          items={rails.map(r => ({
+            value: String(r.chainId),
+            label: r.chain,
+            sub: answerFor(r.chainId).ok ? `${r.confirmations} confirmations` : 'Not available — tap to see why',
+          }))}
           style={{ flex: 1 }}
-        >
-          {rails.map(r => (
-            <option key={r.chainId} value={r.chainId}>
-              {r.chain} {answerFor(r.chainId).ok ? '' : '— unavailable'}
-            </option>
-          ))}
-        </select>
+        />
       </div>
 
       {rails.length === 0 && (
