@@ -10,11 +10,11 @@
  *
  * Mirrors apps/web and apps/desktop's panel; the arithmetic, the route list
  * and the error wording are sdk-core's, shared by all three. The popup keeps
- * its own controls — a native <select> beside a TokenAvatar is what every
- * other sheet here uses.
+ * its own controls — the popup's CoinSelect, which draws a token logo beside
+ * each ticker where a native <select> cannot.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { TokenAvatar } from './TokenAvatar';
+import { CoinSelect } from './CoinSelect';
 import {
   findRoute, forDisplay, routeTargets, useIgnitePairs, useIgniteQuote, type IgniteRoute,
 } from '../../lib/ignite-prices';
@@ -94,16 +94,13 @@ export function IgniteSwapPanel() {
     <div className="modal-body">
       <label className="field-label">FROM</label>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-        <TokenAvatar sym={from} color="var(--blue, #3b7af7)"/>
-        <select
-          className="field"
-          style={{ width: 92 }}
-          aria-label="Swap from"
+        <CoinSelect
+          ariaLabel="Swap from"
           value={from}
-          onChange={e => setFrom(e.target.value)}
-        >
-          {symbols.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
+          onChange={setFrom}
+          items={symbols.map(s => ({ value: s, label: s, sym: s }))}
+          style={{ flex: '0 0 124px' }}
+        />
         <input
           className="field"
           type="number"
@@ -131,16 +128,21 @@ export function IgniteSwapPanel() {
 
       <label className="field-label">TO</label>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-        <TokenAvatar sym={to} color="var(--blue, #3b7af7)"/>
-        <select
-          className="field"
-          style={{ width: 92 }}
-          aria-label="Swap to"
+        <CoinSelect
+          ariaLabel="Swap to"
           value={to}
-          onChange={e => setTo(e.target.value)}
-        >
-          {toOptions.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
+          onChange={setTo}
+          /* One entry is normal rather than broken: most of Ignite's book is
+             paired against LAX, so plenty of assets have exactly one market.
+             Saying so beats a lone row that reads like a failed load. */
+          items={toOptions.map(s => ({
+            value: s,
+            label: s,
+            sym: s,
+            sub: toOptions.length === 1 ? `Ignite's only ${from} market` : undefined,
+          }))}
+          style={{ flex: '0 0 124px' }}
+        />
         <div
           className="field"
           title={quote?.receive}
@@ -166,7 +168,7 @@ export function IgniteSwapPanel() {
           <Row label="Book levels used" muted>{quote.levels}</Row>
           {!quote.complete && (
             <div style={{ marginTop: 8, fontSize: 14, color: 'var(--yellow, #eab308)', lineHeight: 1.45 }}>
-              This book is thin: only {forDisplay(quote.spend)} {from} of your amount would fill at these prices.
+              Thin book — only {forDisplay(quote.spend)} {from} would fill at these prices.
             </div>
           )}
         </div>
@@ -192,18 +194,17 @@ export function IgniteSwapPanel() {
           }</strong>
           <div style={{ marginTop: 4 }}>
             {reach === 'restricted'
-              ? 'Ignite decides where it may be used from your own connection, and it has declined this one. Prices stay visible.'
+              ? 'Ignite declined this connection. Prices stay visible.'
               : reach === 'down'
-                ? (reachMessage ?? 'Ignite answered, but not with something the wallet can trade against.')
+                ? (reachMessage ?? 'Ignite answered, but not with anything tradable.')
                 : reach === 'offline'
-                  ? 'Nothing answered at api.ignite.trade. Check the connection and reopen this screen.'
+                  ? 'Nothing answered at api.ignite.trade.'
                   : reach === 'cors'
-                    ? 'Something answered but the reply could not be read. Please report this — it is a bug in the build, not something you can fix.'
-                    : 'Checking whether Ignite will accept trades from here…'}
+                    ? 'A reply came back unreadable — please report this.'
+                    : 'Checking whether Ignite accepts trades from here…'}
           </div>
           <div style={{ marginTop: 4 }}>
-            Ignite is an order book that holds funds while they trade: trading there means depositing
-            into Ignite’s custody first, and withdrawing afterwards.
+            Ignite holds funds while they trade — deposit into its custody first.
           </div>
         </div>
       )}

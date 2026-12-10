@@ -1178,3 +1178,76 @@ html[data-sidepanel] #root {
 
 /* Add-wallet flow (onboarding create / import steps) over the sheet. */
 .ws-flow { position: fixed; inset: 0; z-index: 120; }
+
+/* ─── Coin picker ──────────────────────────────────────────────────────────
+   The dropdown the Swap and Deposit screens use instead of a native
+   <select>: the OS draws <option> text itself and strips markup, so a token
+   logo beside a ticker is impossible there. Shares the field's height and
+   radius so a picker and an input sit level beside each other.          */
+.coin-select { position: relative; min-width: 0; }
+
+.coin-select-trigger {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; height: 42px; padding: 0 10px;
+  background: var(--bg-elevated);
+  border: 1px solid transparent; border-radius: 10px;
+  color: var(--text-primary); font-size: 15px; font-weight: 600;
+  cursor: pointer; text-align: left;
+  transition: border-color 0.12s, background 0.12s;
+}
+.coin-select-trigger:hover  { background: var(--bg-card); }
+.coin-select-trigger:focus-visible { outline: none; border-color: var(--blue); }
+.coin-select-trigger[aria-expanded="true"] { background: var(--bg-card); border-color: var(--blue); }
+
+.coin-select-avatar {
+  width: 22px; height: 22px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 700; color: #fff; flex-shrink: 0;
+}
+
+.coin-select-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.coin-select-sym  { font-size: 15px; font-weight: 700; color: var(--text-primary);
+                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coin-select-sub  { font-size: 11px; color: var(--text-muted); margin-top: 1px;
+                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coin-select-placeholder { color: var(--text-muted); font-weight: 600; }
+
+.coin-select-caret { color: var(--text-muted); font-size: 11px; flex-shrink: 0;
+                     transition: transform 0.12s; }
+.coin-select-trigger[aria-expanded="true"] .coin-select-caret { transform: rotate(180deg); }
+
+/* The menu. Sits over whatever follows it, which is why the panels below do
+   not need to reserve space for it. */
+.coin-select-pop {
+  position: absolute; z-index: 40; top: calc(100% + 4px); left: 0; right: 0;
+  max-height: 232px; overflow-y: auto;
+  padding: 4px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-default); border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  animation: coin-select-in 0.1s ease-out;
+}
+@keyframes coin-select-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: none; }
+}
+/* Respect a user who has asked for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  .coin-select-pop { animation: none; }
+  .coin-select-caret { transition: none; }
+}
+
+.coin-select-row {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; padding: 8px 8px; border: none; border-radius: 8px;
+  background: transparent; color: var(--text-primary);
+  cursor: pointer; text-align: left;
+}
+.coin-select-row.active   { background: var(--bg-hover); }
+.coin-select-row.selected .coin-select-sym { color: var(--blue); }
+.coin-select-row.disabled { opacity: 0.45; cursor: not-allowed; }
+.coin-select-row.disabled.active { background: transparent; }
+
+.coin-select-tick  { color: var(--blue); font-size: 12px; flex-shrink: 0; }
+.coin-select-empty { padding: 10px; font-size: 13px; color: var(--text-muted); text-align: center; }
+.coin-select-trigger:disabled { opacity: 0.55; cursor: not-allowed; }

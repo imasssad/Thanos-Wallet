@@ -10,6 +10,7 @@ import {
 } from '@thanos/sdk-core';
 import { Wallet } from 'ethers';
 import { thanosBridge, multxChain, multxSigner, multxRemoteSigner, multxPrivateKey } from '../../lib/multx-thanos';
+import { CoinSelect } from './CoinSelect';
 import { isPrivateKeyWallet } from '../../lib/vault';
 
 const TONE: Record<'pending' | 'ok' | 'bad' | 'warn', string> = {
@@ -172,22 +173,31 @@ export function MultXBridgePanel({ seed }: { seed: string[] }) {
   return (
     <div className="modal-body">
       <label className="field-label">FROM</label>
-      <select className="field" aria-label="From network" value={src ?? ''} disabled={busy}
-        onChange={(e) => setSrc(Number(e.target.value))} style={{ width: '100%', cursor: 'pointer' }}>
-        {sources.map((id) => <option key={id} value={id}>{multxChain(id).name}</option>)}
-      </select>
+      <CoinSelect
+        ariaLabel="From network"
+        value={src === undefined || src === null ? '' : String(src)}
+        onChange={(v) => setSrc(Number(v))}
+        disabled={busy}
+        items={sources.map((id) => ({ value: String(id), label: multxChain(id).name }))}
+      />
 
       <label className="field-label" style={{ marginTop: 12 }}>TO</label>
-      <select className="field" aria-label="To network" value={dst ?? ''} disabled={busy}
-        onChange={(e) => setDst(Number(e.target.value))} style={{ width: '100%', cursor: 'pointer' }}>
-        {dests.map((id) => <option key={id} value={id}>{multxChain(id).name}</option>)}
-      </select>
+      <CoinSelect
+        ariaLabel="To network"
+        value={dst === undefined || dst === null ? '' : String(dst)}
+        onChange={(v) => setDst(Number(v))}
+        disabled={busy}
+        items={dests.map((id) => ({ value: String(id), label: multxChain(id).name }))}
+      />
 
       <label className="field-label" style={{ marginTop: 12 }}>ASSET</label>
-      <select className="field" aria-label="Bridge asset" value={sym} disabled={busy}
-        onChange={(e) => setSym(e.target.value)} style={{ width: '100%', cursor: 'pointer' }}>
-        {tokens.map((o) => <option key={o.key} value={o.symbol}>{o.symbol}</option>)}
-      </select>
+      <CoinSelect
+        ariaLabel="Bridge asset"
+        value={sym}
+        onChange={setSym}
+        disabled={busy}
+        items={tokens.map((o) => ({ value: o.symbol, label: o.symbol, sym: o.symbol }))}
+      />
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 12 }}>
         <label className="field-label" style={{ margin: 0 }}>AMOUNT</label>

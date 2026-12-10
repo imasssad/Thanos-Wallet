@@ -4,7 +4,7 @@
  * Lifted out of main.tsx so a panel in its own file (the Ignite swap screen)
  * can draw the same avatar the asset rows and the Send sheet draw.
  */
-import { useState } from 'react';
+import React, { useState } from 'react';
 
 /* ──────────────────────── Token icon ──────────────────────── */
 
@@ -51,11 +51,17 @@ export function iconFor(sym: string): string | null {
 /** Coin avatar — icon composited over the brand-colour circle, with the
  *  ticker initial as the fallback when no icon resolves or it errors. */
 
-export function TokenAvatar({ sym, color }: { sym: string; color: string }) {
+export function TokenAvatar({ sym, color, className = 'row-avatar', style }: {
+  sym: string;
+  color: string;
+  /** Size/shape comes from CSS; the picker uses its own smaller class. */
+  className?: string;
+  style?: React.CSSProperties;
+}) {
   const [failed, setFailed] = useState(false);
   const src = failed ? null : iconFor(sym);
   return (
-    <div className="row-avatar" style={{ background: color, position: 'relative', overflow: 'hidden' }}>
+    <div className={className} style={{ background: color, position: 'relative', overflow: 'hidden', ...style }}>
       {/* Letter fallback — only when there's no image. An icon with
           transparent padding (e.g. Solana's official mark) doesn't fully
           cover the circle, so rendering the letter unconditionally let it
