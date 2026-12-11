@@ -113,6 +113,10 @@ https://thanos.fi/privacy is the canonical document.
 ## What's New in this version (release notes, 4,000 chars max)
 
 ```
+• LAX you receive now shows in Activity, with the amount and who sent
+  it — not just a balance that went up on its own.
+• LAX can be chosen on Receive, and its own screen offers Send and
+  Receive instead of only showing the balance.
 • Prices for Lithosphere-ecosystem tokens now come from Ignite's own
   live market, not a placeholder — more of them are priced, and none
   show a stale number when Ignite disagrees.
