@@ -27,6 +27,19 @@ test.describe('Send / Receive', () => {
     await expect(sheet.getByText(/Makalu/)).toHaveCount(0);
   });
 
+  /* The Lithic LAX is in no ERC-20 catalog — it lives behind the LithoVM
+     gateway — so it used to be missing from this list, and the one asset
+     the ecosystem is built around could not be picked on Receive. */
+  test('Receive offers the Lithic LAX on Lithosphere', async ({ page }) => {
+    await createWallet(page);
+    await page.getByRole('button', { name: 'Receive' }).first().click();
+
+    const sheet = page.locator('.modal-box').first();
+    await sheet.getByText('Lithosphere', { exact: true }).first().click();
+    await expect(sheet.getByText('LAX', { exact: true }).first()).toBeVisible();
+    await expect(sheet.getByText('Lithosphere Algorithmic').first()).toBeVisible();
+  });
+
   test('Send modal validates the recipient address', async ({ page }) => {
     await createWallet(page);
     await page.getByRole('button', { name: 'Send' }).first().click();

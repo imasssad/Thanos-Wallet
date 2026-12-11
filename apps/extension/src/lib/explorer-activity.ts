@@ -12,8 +12,14 @@
  * Every popup open reads Lithosphere (one cheap request); the full read of
  * every network runs at most every FULL_SYNC_MS per wallet.
  */
-import { fetchChainHistory, historyEvmChainIds, type HistoryAddresses, type HistoryRow } from '@thanos/sdk-core';
+import { fetchChainHistory, fetchLithicHistoryRows, historyEvmChainIds, type HistoryAddresses, type HistoryRow } from '@thanos/sdk-core';
 import type { LocalTx } from './local-activity';
+import { getExtEvmChain } from './evm-external';
+
+/** Lithosphere Mainnet — the only chain with Lithic tokens today. */
+const LITHOSPHERE_CHAIN_ID = 9005;
+/** Its RPC, built-in or user-added; null when the wallet has no such network. */
+const lithoRpcUrl = (): string | null => getExtEvmChain(LITHOSPHERE_CHAIN_ID)?.rpcUrl ?? null;
 
 const FULL_SYNC_MS = 5 * 60 * 1000;
 const syncKey = (addr: string) => `thanos-history-sync:${addr.toLowerCase()}`;
@@ -44,15 +50,28 @@ export async function fetchWalletHistory(addrs: HistoryAddresses & { evm: string
   let last = 0;
   try { last = Number(localStorage.getItem(syncKey(addrs.evm))) || 0; } catch { /* storage off */ }
   const full = Date.now() - last >= FULL_SYNC_MS;
+  /* The gateway's own logs, for the Lithic tokens (LAX). No explorer
+     indexes them and a node cannot list an address's transactions, so
+     without this a received LAX raises the balance and shows up nowhere in
+     Activity. Lithosphere only, and the window walk is bounded. */
+  const lithic = lithoRpcUrl()
+    ? fetchLithicHistoryRows(addrs.evm, LITHOSPHERE_CHAIN_ID, {
+      rpcUrl: lithoRpcUrl()!,
+      networkName: 'Lithosphere',
+      maxWindows: full ? 12 : 3,
+    }).then(r => r.rows, () => [])
+    : Promise.resolve([]);
+
   const { rows, failed } = await fetchChainHistory(addrs, {
     sources: full ? 'all' : 'lithosphere',
     lithoPages: full ? 5 : 1,
     knownHashes,
     etherscanKey: ETHERSCAN_KEY,
   });
+  const lithicRows = await lithic;
   // Recorded even when a source failed: one unreachable explorer mustn't
   // make every popup open re-read all of them. It's retried next window.
   if (full) { try { localStorage.setItem(syncKey(addrs.evm), String(Date.now())); } catch { /* storage off */ } }
-  if (rows.length === 0 && failed.length > 0) return null;
-  return rows.map(toLocal);
+  if (rows.length === 0 && lithicRows.length === 0 && failed.length > 0) return null;
+  return [...rows, ...lithicRows].map(toLocal);
 }

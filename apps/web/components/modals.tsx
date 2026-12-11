@@ -1728,8 +1728,18 @@ export function ReceiveModal({ onClose, initialAsset }: { onClose: () => void; i
       return chain ? [{ sym: chain.nativeSymbol, name: chain.nativeName }, ...stables] : [];
     }
     if (net.id === 'lithosphere-mainnet') {
-      // Lithosphere Mainnet → LITHO + the tokens tracked there.
-      return [{ sym: 'LITHO', name: 'Lithosphere' }, ...allTokensForChain(9005).map(t => ({ sym: t.symbol, name: t.name }))];
+      /* Lithosphere Mainnet → LITHO, the Lithic LAX, then the tokens tracked
+         there. LAX is named explicitly because it is in no ERC-20 catalog:
+         it lives behind the gateway, so without this line the one asset the
+         ecosystem is built around could not be chosen on Receive. */
+      const out = [{ sym: 'LITHO', name: 'Lithosphere' }, { sym: 'LAX', name: 'Lithosphere Algorithmic' }];
+      const seen = new Set(out.map(a => a.sym.toUpperCase()));
+      for (const t of allTokensForChain(9005)) {
+        if (seen.has(t.symbol.toUpperCase())) continue;
+        seen.add(t.symbol.toUpperCase());
+        out.push({ sym: t.symbol, name: t.name });
+      }
+      return out;
     }
     return [];
   };

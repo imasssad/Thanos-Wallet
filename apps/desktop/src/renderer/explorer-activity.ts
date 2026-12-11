@@ -15,7 +15,11 @@
  * Every portfolio load reads Lithosphere (one cheap request, as before); the
  * full read of every network runs at most every FULL_SYNC_MS per wallet.
  */
-import { fetchChainHistory, type HistoryAddresses, type HistoryRow } from '@thanos/sdk-core';
+import { fetchChainHistory, fetchLithicHistoryRows, type HistoryAddresses, type HistoryRow } from '@thanos/sdk-core';
+import { EXT_EVM_CHAINS } from './evm-external';
+
+/** Lithosphere Mainnet — the only chain with Lithic tokens today. */
+const LITHOSPHERE_CHAIN_ID = 9005;
 import { allEvmTokens } from './custom-assets';
 import { getLocalActivity, mergeHistoryRows, type LocalTx } from './local-activity';
 
@@ -46,6 +50,19 @@ export async function syncWalletHistory(addrs: HistoryAddresses & { evm: string 
   // Stamped up front, so a reload mid-read doesn't start a second full read.
   // One unreachable explorer is simply retried in the next window.
   if (full) { try { localStorage.setItem(syncKey(addrs.evm), String(Date.now())); } catch { /* storage off */ } }
+  /* The gateway's own logs, for the Lithic tokens (LAX). No explorer
+     indexes them and a node cannot list an address's transactions, so
+     without this a received LAX raises the balance and shows up nowhere in
+     Activity. Lithosphere only, and the window walk is bounded. */
+  const lithoRpc = EXT_EVM_CHAINS.find((c) => c.chainId === LITHOSPHERE_CHAIN_ID)?.rpcUrl;
+  const lithic = lithoRpc
+    ? fetchLithicHistoryRows(addrs.evm, LITHOSPHERE_CHAIN_ID, {
+      rpcUrl: lithoRpc,
+      networkName: 'Lithosphere',
+      maxWindows: full ? 12 : 3,
+    }).then((r) => r.rows, () => [])
+    : Promise.resolve([]);
+
   const { rows } = await fetchChainHistory(addrs, {
     sources: full ? 'all' : 'lithosphere',
     lithoPages: full ? 5 : 1,
@@ -53,5 +70,5 @@ export async function syncWalletHistory(addrs: HistoryAddresses & { evm: string 
     knownTokens: allEvmTokens().map((t) => ({ chainId: t.chainId, address: t.address })),
     etherscanKey: ETHERSCAN_KEY,
   });
-  return mergeHistoryRows(addrs.evm, rows.map(toLocal));
+  return mergeHistoryRows(addrs.evm, [...rows, ...await lithic].map(toLocal));
 }
