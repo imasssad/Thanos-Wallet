@@ -4664,7 +4664,17 @@ function SendAmountPad({ visible, sym, available, priceUsd, initial, onClose, on
   );
 }
 
-function SendScreen({ goBack, initialChain, initialSym, initialChainId, initialTo }: { goBack: () => void; initialChain?: SendChainOption; initialSym?: string; initialChainId?: number; initialTo?: string }) {
+function SendScreen({ goBack, initialChain, initialSym, initialChainId, initialNativeTarget, initialTo }: {
+  goBack: () => void;
+  initialChain?: SendChainOption;
+  initialSym?: string;
+  initialChainId?: number;
+  /** Pre-select a Lithic token by its native target. Exact on purpose: a
+   *  user-added ERC-20 called "LAX" is a different asset from the Lithic
+   *  one, and a symbol match could pick either. */
+  initialNativeTarget?: string;
+  initialTo?: string;
+}) {
   const C = useColors();
   const styles = useStyles();
   const addr = useWalletAddr();
@@ -4712,6 +4722,10 @@ function SendScreen({ goBack, initialChain, initialSym, initialChainId, initialT
   const evmAssets = useMemo(() => assets.filter((a) => a.chainId !== 0 && !a.readOnly && isVisible(a) && (!a.discovered || a.verified)), [assets, isVisible]);
   const coin =
     (selectedKey ? evmAssets.find((a) => assetKeyOf(a) === selectedKey) : undefined)
+    // A Lithic token is identified by its native target, never by symbol.
+    ?? (initialNativeTarget
+      ? evmAssets.find((a) => a.nativeTarget?.toLowerCase() === initialNativeTarget.toLowerCase())
+      : undefined)
     // An exact (symbol + chain) match — several symbols repeat across chains
     // (USDT/USDC on every EVM chain, LITHO on Mainnet and on a custom
     // network), so the chain decides which balance was tapped. Never a
@@ -4719,7 +4733,7 @@ function SendScreen({ goBack, initialChain, initialSym, initialChainId, initialT
     // used to spend a different network's balance.
     ?? (initialSym && initialChainId != null ? evmAssets.find((a) => a.sym === initialSym && a.chainId === initialChainId) : undefined)
     ?? (initialSym && initialChainId == null ? evmAssets.find((a) => a.sym === initialSym) : undefined)
-    ?? (initialSym ? undefined : evmAssets[0]) ?? null;
+    ?? (initialSym || initialNativeTarget ? undefined : evmAssets[0]) ?? null;
   // The network the FROM balance lives on (built-in or custom), from the
   // registry — the send is signed for and broadcast on exactly this chain.
   const [evmNet, setEvmNet] = useState<import('./lib/evm-external').ExtEvmChain | null>(null);
@@ -9064,10 +9078,18 @@ function tdChartSvg(prices: Array<[number, number]>, w: number, h: number, strok
     + `<path d="${line}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/></svg>`;
 }
 
-/** Native Lithic asset (Makalu LAX) — read through the native gateway and
- *  view-only: no Send/Receive/Swap, no price chart (the LAX market data
- *  belongs to the older EVM token, a different asset). */
-function NativeAssetScreen({ nativeTarget, goBack }: { nativeTarget: string; goBack: () => void }) {
+/** A native Lithic asset (LAX on Lithosphere Mainnet) — read through the
+ *  native gateway. No price chart: the LAX market data belongs to the older
+ *  EVM token, a different asset. No Swap either: no provider quotes this one.
+ *  Send shows when the portfolio says the asset can be sent (`readOnly` is
+ *  `!canSendLithic`), so this screen and the Send screen can never disagree
+ *  about whether it is possible. */
+function NativeAssetScreen({ nativeTarget, goBack, onSend, onReceive }: {
+  nativeTarget: string;
+  goBack: () => void;
+  onSend: (nativeTarget: string) => void;
+  onReceive: (sym: string, chainId?: number) => void;
+}) {
   const C = useColors();
   const addr = useWalletAddr();
   const seed = useWalletSeed();
@@ -9097,6 +9119,24 @@ function NativeAssetScreen({ nativeTarget, goBack }: { nativeTarget: string; goB
           {!coin ? '…' : coin.readError ? 'Unavailable' : `${coin.balanceText} ${sym}`}
         </Text>
         {coin?.readError && <Text style={{ color: C.red, fontSize: 12, marginTop: 4 }}>Couldn’t read the balance: {coin.readError}</Text>}
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+          {coin && !coin.readOnly && !coin.readError && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => onSend(nativeTarget)}
+              style={{ flex: 1, paddingVertical: 11, borderRadius: 10, alignItems: 'center', backgroundColor: C.blue }}
+            >
+              <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>Send</Text>
+            </Pressable>
+          )}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => onReceive(sym, coin?.chainId)}
+            style={{ flex: 1, paddingVertical: 11, borderRadius: 10, alignItems: 'center', borderWidth: 1, borderColor: C.borderDefault }}
+          >
+            <Text style={{ color: C.textPrimary, fontWeight: '700', fontSize: 14 }}>Receive</Text>
+          </Pressable>
+        </View>
         <Text style={{ color: C.textMuted, fontSize: 12, lineHeight: 18, marginTop: 10, marginBottom: 16 }}>
           A Lithic token: it lives behind the native gateway rather than at an ERC-20 address, so it is
           read here rather than through the ordinary token path. This is not the EVM LAX the price feeds
@@ -11203,6 +11243,8 @@ function App() {
   const [seedSym, setSeedSym] = useState<string | null>(null);
   /** Chain of the seeded asset (Receive needs it to show the exact network). */
   const [seedChainId, setSeedChainId] = useState<number | null>(null);
+  /** A Lithic token the Send screen should open on, by native target. */
+  const [seedNativeTarget, setSeedNativeTarget] = useState<string | undefined>(undefined);
   /** Recipient address pre-filled into Send — used by the Quantt deposit
    *  flow's "Send to this address" step (leg A of the two-leg deposit). */
   const [sendPrefillTo, setSendPrefillTo] = useState<string | null>(null);
@@ -12366,10 +12408,11 @@ function App() {
             <View style={styles.body}>
               <AnimatedSwitch keyName={screen} style={{ flex: 1 }}>
                 {screen === 'home'     && <HomeScreen navigate={setScreen} onOpenToken={openToken}/>}
-                {screen === 'send'     && <SendScreen goBack={() => { setScreen('home'); setSeedSym(null); setSeedChainId(null); setSendPrefillTo(null); }}
-                  initialChain={seedSym && ['BTC','SOL','ATOM'].includes(seedSym) ? (seedSym === 'BTC' ? 'bitcoin' : seedSym === 'SOL' ? 'solana' : 'cosmos') : (seedSym ? 'evm' : undefined)}
+                {screen === 'send'     && <SendScreen goBack={() => { setScreen('home'); setSeedSym(null); setSeedChainId(null); setSeedNativeTarget(undefined); setSendPrefillTo(null); }}
+                  initialChain={seedSym && ['BTC','SOL','ATOM'].includes(seedSym) ? (seedSym === 'BTC' ? 'bitcoin' : seedSym === 'SOL' ? 'solana' : 'cosmos') : (seedSym || seedNativeTarget ? 'evm' : undefined)}
                   initialSym={seedSym && !['BTC','SOL','ATOM'].includes(seedSym) ? seedSym : undefined}
                   initialChainId={seedChainId ?? undefined}
+                  initialNativeTarget={seedNativeTarget}
                   initialTo={sendPrefillTo ?? undefined}/>}
                 {screen === 'receive'  && <ReceiveScreen goBack={() => { setScreen('home'); setSeedSym(null); setSeedChainId(null); }} initialSym={seedSym ?? undefined} initialChainId={seedChainId ?? undefined}/>}
                 {screen === 'swap' && EXCHANGE_ENABLED && <SwapScreen goBack={() => { setScreen('home'); setSeedSym(null); }} initialFrom={seedSym ?? undefined}/>}
@@ -12389,7 +12432,14 @@ function App() {
 
             {/* Native Lithic asset — view-only screen, same full-screen Modal. */}
             <Modal visible={!!detailNative} animationType="slide" onRequestClose={() => setDetailNative(undefined)} presentationStyle="fullScreen">
-              {detailNative && <NativeAssetScreen nativeTarget={detailNative} goBack={() => setDetailNative(undefined)}/>}
+              {detailNative && (
+                <NativeAssetScreen
+                  nativeTarget={detailNative}
+                  goBack={() => setDetailNative(undefined)}
+                  onSend={(target) => { setSeedNativeTarget(target); setDetailNative(undefined); setScreen('send'); }}
+                  onReceive={(sym, chainId) => { setSeedSym(sym); setSeedChainId(chainId ?? null); setDetailNative(undefined); setScreen('receive'); }}
+                />
+              )}
             </Modal>
 
             {/* Token-detail overlay — full-screen Modal over the tab shell. */}

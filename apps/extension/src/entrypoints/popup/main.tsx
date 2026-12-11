@@ -4044,12 +4044,20 @@ function TokenDetailModal({ sym, chainId, onClose, onSend, onReceive }: {
   );
 }
 
-/** A Lithic asset's detail (LAX on LITHO mainnet) — read through the gateway and
- *  view-only: no Send, no price chart (the LAX market data belongs to the
- *  older EVM token, a different asset). */
-function NativeAssetModal({ nativeTarget, onClose }: { nativeTarget: string; onClose: () => void }) {
+/** A Lithic asset's detail (LAX on LITHO mainnet) — read through the gateway.
+ *  No price chart: the LAX market data belongs to the older EVM token, a
+ *  different asset. Send shows when the portfolio says the asset can be sent
+ *  (`readOnly` is `!canSendLithic`), so this screen and the Send screen can
+ *  never disagree about whether it is possible. */
+function NativeAssetModal({ nativeTarget, onClose, onSend, onReceive }: {
+  nativeTarget: string;
+  onClose: () => void;
+  onSend: (nativeTarget: string) => void;
+  onReceive: (sym: string) => void;
+}) {
   const { coins } = usePortfolioCtx();
   const coin = coins.find(c => c.nativeTarget === nativeTarget);
+  const canSend = !!coin && !coin.readOnly && !coin.readError;
   const Row = ({ label, children }: { label: string; children: React.ReactNode }) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--border-subtle)', fontSize: 15 }}>
       <span style={{ color: 'var(--text-muted)' }}>{label}</span>
@@ -4064,6 +4072,12 @@ function NativeAssetModal({ nativeTarget, onClose }: { nativeTarget: string; onC
           {coin && !coin.readError ? `${coin.balanceText} ${coin.sym}` : 'Unavailable'}
         </div>
         {coin?.readError && <div style={{ fontSize: 14, color: '#f87171', marginTop: 4 }}>Couldn’t read the balance: {coin.readError}</div>}
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          {canSend && (
+            <button className="btn-primary" style={{ flex: 1 }} onClick={() => onSend(nativeTarget)}>Send</button>
+          )}
+          <button className="btn-outline" style={{ flex: 1 }} onClick={() => onReceive(coin?.sym ?? 'LAX')}>Receive</button>
+        </div>
         <div style={{ fontSize: 14, color: 'var(--text-muted)', margin: '10px 0 14px', lineHeight: 1.5 }}>
           A Lithic token: it lives behind the native gateway rather than at an ERC-20 address, so it is
           read here rather than through the ordinary token path. This is not the EVM LAX the price feeds
@@ -4153,11 +4167,15 @@ function OwnAccountPicker({ seed, current, to, chainId, onPick }: {
   );
 }
 
-function SendModal({ onClose, initialChain, initialCoin, initialChainId, initialNetworkLabel, initialTo, address }: {
+function SendModal({ onClose, initialChain, initialCoin, initialChainId, initialNativeTarget, initialNetworkLabel, initialTo, address }: {
   onClose: () => void;
   initialChain?: ExtSendChain;
   initialCoin?: string;
   initialChainId?: number;
+  /** Pre-select a Lithic token by its native target. Exact on purpose: a
+   *  user-added ERC-20 called "LAX" is a different asset from the Lithic
+   *  one, and a symbol match could pick either. */
+  initialNativeTarget?: string;
   /** Shown when the seeded asset isn't held on initialChainId. */
   initialNetworkLabel?: string;
   /** Pre-fill the recipient field — e.g. routing in from a Quantt agent's
@@ -4205,9 +4223,13 @@ function SendModal({ onClose, initialChain, initialCoin, initialChainId, initial
   // A seed pinned to a chain never falls back to the same symbol on another
   // chain — that would send on the wrong network. Holdings omit zero
   // balances, so a miss means none is held there.
-  const pinned = initialCoin != null && initialChainId != null;
+  const pinned = (initialCoin != null && initialChainId != null) || initialNativeTarget != null;
   const coin =
     (selectedKey ? coins.find(c => coinKey(c) === selectedKey) : undefined)
+    // A Lithic token is identified by its native target, never by symbol.
+    ?? (initialNativeTarget
+      ? coins.find(c => c.nativeTarget?.toLowerCase() === initialNativeTarget.toLowerCase())
+      : undefined)
     // Prefer an exact (symbol + chain) match — USDC/USDT repeat across chains,
     // so chainId disambiguates which one was meant.
     ?? (initialCoin ? coins.find(c => c.sym === initialCoin && c.chainId === initialChainId) : undefined)
@@ -4461,18 +4483,35 @@ function extAssetsFor(net: ExtReceiveNetwork): Array<{ sym: string; name: string
   return out;
 }
 
-function ReceiveModal({ onClose, address }: { onClose: () => void; address: string }) {
+function ReceiveModal({ onClose, address, initialAsset }: {
+  onClose: () => void;
+  address: string;
+  /** Open straight on this asset's QR, e.g. from its detail screen. */
+  initialAsset?: string;
+}) {
   const seed = useWalletSeed();
   const networks = useMemo(() => extReceiveNetworks(), []);
-  const [chain, setChain] = useState<string>(`evm:${LITHO_MAINNET_ID}`);
+  /* Seeded from an asset's own screen: open on that asset's QR rather than
+     the network list, on the network it lives on. Resolved before the state
+     below so the first render is already the right one. */
+  const seeded = useMemo(() => {
+    if (!initialAsset) return null;
+    const want = initialAsset.toUpperCase();
+    for (const n of networks) {
+      const hit = extAssetsFor(n).find((a) => a.sym.toUpperCase() === want);
+      if (hit) return { net: n, asset: hit };
+    }
+    return null;
+  }, [initialAsset, networks]);
+  const [chain, setChain] = useState<string>(seeded?.net.id ?? `evm:${LITHO_MAINNET_ID}`);
   /** The selected row (falls back to the first if a custom network was
    *  removed while the sheet was open). */
   const net  = networks.find((n) => n.id === chain) ?? networks[0];
   const kind = net.kind;
   /** Lithosphere mainnet shows litho1… first, with 0x as the alternate. */
   const isLitho = net.chainId === LITHO_MAINNET_ID;
-  const [step, setStep]   = useState<'network' | 'asset' | 'qr'>('network');
-  const [asset, setAsset] = useState<{ sym: string; name: string } | null>(null);
+  const [step, setStep]   = useState<'network' | 'asset' | 'qr'>(seeded ? 'qr' : 'network');
+  const [asset, setAsset] = useState<{ sym: string; name: string } | null>(seeded?.asset ?? null);
   const [copied, setCopied]   = useState(false);
   const [showAlt, setShowAlt] = useState(false);
   const [btcAddr,  setBtcAddr]  = useState('');
@@ -5912,6 +5951,8 @@ function App() {
   /** Asset carried from detail into Send/Swap so they open pre-seeded. */
   const [seedSym, setSeedSym] = useState<string | null>(null);
   const [seedChainId, setSeedChainId] = useState<number | undefined>(undefined);
+  /** A Lithic token the Send sheet should open on, by native target. */
+  const [seedNativeTarget, setSeedNativeTarget] = useState<string | undefined>(undefined);
   const [isDark, setIsDark] = useState(true);  // dark-first — matches web/desktop
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
   const [pendingRpc, setPendingRpc] = useState<PendingRpcRequest | null>(null);
@@ -6741,11 +6782,12 @@ function App() {
       <UpdateBanner/>
       {/* One-time Lithosphere Mainnet welcome — self-gates, shows once. */}
       <MainnetWelcomeModal/>
-      {modal === 'send'          && <SendModal          onClose={() => { setModal(null); setSeedSym(null); setSeedChainId(undefined); }} address={evmAddr}
-        initialChain={seedSym && ['BTC','SOL','ATOM'].includes(seedSym) ? (seedSym === 'BTC' ? 'bitcoin' : seedSym === 'SOL' ? 'solana' : 'cosmos') : (seedSym ? 'evm' : undefined)}
+      {modal === 'send'          && <SendModal          onClose={() => { setModal(null); setSeedSym(null); setSeedChainId(undefined); setSeedNativeTarget(undefined); }} address={evmAddr}
+        initialChain={seedSym && ['BTC','SOL','ATOM'].includes(seedSym) ? (seedSym === 'BTC' ? 'bitcoin' : seedSym === 'SOL' ? 'solana' : 'cosmos') : (seedSym || seedNativeTarget ? 'evm' : undefined)}
         initialCoin={seedSym && !['BTC','SOL','ATOM'].includes(seedSym) ? seedSym : undefined}
-        initialChainId={seedChainId}/>}
-      {modal === 'receive'       && <ReceiveModal       onClose={() => setModal(null)} address={evmAddr}/>}
+        initialChainId={seedChainId}
+        initialNativeTarget={seedNativeTarget}/>}
+      {modal === 'receive'       && <ReceiveModal       onClose={() => { setModal(null); setSeedSym(null); }} address={evmAddr} initialAsset={seedSym ?? undefined}/>}
       {modal === 'swap'          && <SwapModal          onClose={() => { setModal(null); setSeedSym(null); }} initialFrom={seedSym ?? undefined}/>}
       {modal === 'walletconnect' && <WalletConnectModal onClose={() => setModal(null)} evmAddress={evmAddr}/>}
       {modal === 'address-book' && <AddressBookModal    onClose={() => setModal(null)}/>}
@@ -6767,7 +6809,14 @@ function App() {
           />
         </div>
       )}
-      {detailNative && <NativeAssetModal nativeTarget={detailNative} onClose={() => setDetailNative(undefined)} />}
+      {detailNative && (
+        <NativeAssetModal
+          nativeTarget={detailNative}
+          onClose={() => setDetailNative(undefined)}
+          onSend={(target) => { setSeedNativeTarget(target); setDetailNative(undefined); setModal('send'); }}
+          onReceive={(sym) => { setSeedSym(sym); setDetailNative(undefined); setModal('receive'); }}
+        />
+      )}
       {detailSym && (
         <TokenDetailModal
           sym={detailSym}
