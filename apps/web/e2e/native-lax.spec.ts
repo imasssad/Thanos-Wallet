@@ -68,7 +68,9 @@ test.describe('Lithic LAX (LITHO mainnet)', () => {
     await page.route('**/rpc/litho', rpc.handler);
     await createWallet(page);
 
-    const row = page.getByRole('button').filter({ hasText: /Lithosphere native · view only/ });
+    // "view only" is gone: sends are on, so the row names its network and
+    // the detail screen offers Send (see the next test).
+    const row = page.getByRole('button').filter({ hasText: /Lithosphere native/ });
     await expect(row).toBeVisible();
     await expect(row).toContainText('1,234.5 LAX');
     // Read with the native signature through the gateway, never ERC-20 balanceOf.
@@ -84,7 +86,28 @@ test.describe('Lithic LAX (LITHO mainnet)', () => {
     await expect(screen).toContainText(
       `${MAINNET_LAX.nativeTarget.slice(0, 8)}…${MAINNET_LAX.nativeTarget.slice(-6)}`,
     );
-    await expect(screen.getByRole('button', { name: /send|swap|receive/i })).toHaveCount(0);
+    // Send and Receive are here, because the wallet can do both with this
+    // asset. Swap is not: no provider quotes the Lithic LAX.
+    await expect(screen.getByRole('button', { name: /^send$/i })).toBeVisible();
+    await expect(screen.getByRole('button', { name: /^receive$/i })).toBeVisible();
+    await expect(screen.getByRole('button', { name: /swap/i })).toHaveCount(0);
+  });
+
+  /* The row said "view only" and its screen offered nothing, while the Send
+     screen listed LAX and sent it. Whether Send shows is now the one check
+     that decides whether it works: canSendLithic. */
+  test('Send from the LAX screen opens the Send flow with LAX chosen', async ({ page }) => {
+    const rpc = gatewayRpc({ chainIdHex: '0x232d', balance: 42n * 10n ** 18n });
+    await page.route('**/rpc/litho', rpc.handler);
+    await createWallet(page);
+
+    await page.getByRole('button').filter({ hasText: /Lithosphere native/ }).first().click();
+    await page.getByTestId('native-asset').getByRole('button', { name: /^send$/i }).click();
+
+    // The Send screen, with this token already chosen. It reads "LAX ·
+    // Lithic", not a bare "LAX": a user-added ERC-20 of that name is a
+    // different asset, and sending to the wrong one loses the money.
+    await expect(page.getByRole('combobox', { name: 'Send asset' })).toContainText('LAX · Lithic');
   });
 
   test('adding Makalu brings back no LAX row and no gateway read there', async ({ page }) => {
@@ -96,7 +119,7 @@ test.describe('Lithic LAX (LITHO mainnet)', () => {
     await createWallet(page);
 
     // Mainnet LAX is there…
-    await expect(page.getByRole('button').filter({ hasText: /Lithosphere native · view only/ })).toBeVisible();
+    await expect(page.getByRole('button').filter({ hasText: /Lithosphere native/ }).first()).toBeVisible();
     await page.waitForTimeout(3_000);
     // …and the testnet one is not, however the user's networks are set up.
     await expect(page.getByText(/Makalu native/)).toHaveCount(0);

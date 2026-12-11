@@ -9,6 +9,11 @@ import {
   Eye, EyeOff, ShieldCheck,
 } from 'lucide-react';
 import { SendModal, ReceiveModal, SwapModal, type ModalKind } from './modals';
+import { canSendLithic } from '@thanos/sdk-core';
+
+/** Kill switch for Lithic sends (default on) — the same build constant the
+ *  Send screen reads. */
+const LITHIC_SENDS_FLAG = process.env.NEXT_PUBLIC_THANOS_LITHIC_SENDS;
 import { LaxCardPromo, LaxCardModal } from './LaxCard';
 import { QuanttCard } from './QuanttCard';
 import { formatFiat, convertFromUsd, withCurrencyAffix } from '@thanos/sdk-core';
@@ -531,6 +536,7 @@ export function Dashboard() {
         color:  tok.color,
         chainId: undefined as number | undefined,
         native:  true,
+        lithic: false,
         readOnly: false,
         readError: undefined as string | undefined,
       };
@@ -553,6 +559,7 @@ export function Dashboard() {
       color:  chain.color,
       chainId: chain.chainId as number | undefined,
       native:  true,
+      lithic: false,
       readOnly: false,
       readError: undefined as string | undefined,
     }));
@@ -576,13 +583,13 @@ export function Dashboard() {
         color:  token.symbol === 'USDT' ? '#26a17b' : token.symbol === 'USDC' ? '#2775ca' : '#8b7df7',
         chainId: token.chainId as number | undefined,
         native:  false,
+        lithic: false,
         readOnly: false,
         readError: undefined as string | undefined,
       };
     });
 
-    /* Lithic tokens — LAX on Lithosphere mainnet, and Makalu's when that
-       network is added. View-only for now, and unpriced: this is not the EVM
+    /* Lithic tokens — LAX on Lithosphere mainnet. Unpriced: this is not the EVM
        LAX the price feeds track. A failed read shows as unavailable rather
        than as a zero balance. */
     const nativeRows = lithicTokens.map((row) => ({
@@ -596,7 +603,15 @@ export function Dashboard() {
       color:  '#a3e635',
       chainId: row.token.chainId as number | undefined,
       native:  false,
-      readOnly: true,
+      /* `lithic` is what makes this a Lithic row — it decides which detail
+         screen opens. (`native` above is a different question: whether the
+         asset is its chain's own gas coin, which LAX is not.) `readOnly` is
+         a third: whether it can be sent, from the same check the Send
+         screen runs. `lithic` and `readOnly` used to be one flag, so the
+         row read "view only" and offered no Send while the Send screen
+         happily sent LAX. */
+      lithic: true,
+      readOnly: !canSendLithic(row.token, LITHIC_SENDS_FLAG),
       readError: row.ok ? undefined : row.error,
     }));
 
@@ -607,7 +622,7 @@ export function Dashboard() {
       usd: c.priceKnown ? withCurrencyAffix(convertFromUsd(c.usdNum).toLocaleString('en-US', { maximumFractionDigits: 2 })) : '—',
       priceKnown: c.priceKnown,
       chg: c.chg, color: c.color,
-      chainId: c.chainId, native: c.native,
+      chainId: c.chainId, native: c.native, lithic: c.lithic,
       readOnly: c.readOnly, readError: c.readError,
       pct: Math.max(1, Math.round((c.usdNum / total) * 100)),
     }));
@@ -1032,10 +1047,10 @@ export function Dashboard() {
                   : '';
                 return (
                 <div
-                  key={`${c.sym}-${c.chainId ?? 'litho'}${c.readOnly ? '-native' : ''}`}
+                  key={`${c.sym}-${c.chainId ?? 'litho'}${c.lithic ? '-native' : ''}`}
                   role="button"
                   tabIndex={0}
-                  onClick={() => c.readOnly ? setNativeDetail(c.chainId ?? null) : setDetail({ sym: c.sym, chainId: c.chainId })}
+                  onClick={() => c.lithic ? setNativeDetail(c.chainId ?? null) : setDetail({ sym: c.sym, chainId: c.chainId })}
                   onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (c.readOnly) setNativeDetail(c.chainId ?? null); else setDetail({ sym: c.sym, chainId: c.chainId }); } }}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 14,
@@ -1052,8 +1067,8 @@ export function Dashboard() {
                       overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                       display: 'flex', alignItems: 'center', gap: 6,
                     }}>
-                      <span>{c.readOnly
-                        ? `${c.name.split(' · ')[1] ?? 'Lithic'} · ${c.readError ? 'balance unavailable' : 'view only'}`
+                      <span>{c.lithic
+                        ? `${c.name.split(' · ')[1] ?? 'Lithic'}${c.readError ? ' · balance unavailable' : c.readOnly ? ' · view only' : ''}`
                         : priceTxt || c.name}</span>
                       {c.chg !== 0 && (
                         <span className={c.chg >= 0 ? 'amt-pos' : 'amt-neg'} style={{ fontWeight: 600 }}>

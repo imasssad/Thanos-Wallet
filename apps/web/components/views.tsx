@@ -3,6 +3,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ethers } from 'ethers';
 import { TOKENS } from '../lib/tokens';
+import { canSendLithic } from '@thanos/sdk-core';
+
+/** Kill switch for Lithic sends (default on) — the same build constant the
+ *  Send screen reads. */
+const LITHIC_SENDS_FLAG = process.env.NEXT_PUBLIC_THANOS_LITHIC_SENDS;
 import { Globe, Shield, Info, ChevronRight, Key, Download, Lock, User as UserIcon, KeyRound, Usb, AlertTriangle, Copy, Check, Eye, Wallet as WalletIcon } from 'lucide-react';
 import { LedgerModal } from './LedgerModal';
 import { TrezorModal } from './TrezorModal';
@@ -326,7 +331,7 @@ export function PortfolioView() {
       key: `${e.chain.nativeSymbol}@${e.chain.chainId}`, sym: e.chain.nativeSymbol, name: e.chain.name,
       chainId: e.chain.chainId as number | undefined, balNum: e.balance,
       priceUsd: prices?.[e.chain.nativeSymbol] ?? null, color: e.chain.color,
-      balText: undefined as string | undefined, readOnly: false,
+      balText: undefined as string | undefined, readOnly: false, lithic: false,
     })),
     ...tokenBals.map(({ token, balance }) => ({
       key: `${token.symbol}@${token.chainId}:${token.address}`, sym: token.symbol,
@@ -334,17 +339,23 @@ export function PortfolioView() {
       chainId: token.chainId as number | undefined, balNum: balance,
       priceUsd: prices?.[token.symbol] ?? (token.symbol === 'USDT' || token.symbol === 'USDC' ? 1 : null),
       color: TOKENS.find(t => t.sym === token.symbol)?.color ?? '#52525b',
-      balText: undefined as string | undefined, readOnly: false,
+      balText: undefined as string | undefined, readOnly: false, lithic: false,
     })),
     ...(['BTC', 'SOL', 'ATOM'] as const).map(sym => ({
       key: sym, sym, name: TOKENS.find(t => t.sym === sym)?.name ?? sym,
       chainId: undefined as number | undefined, balNum: live.bySymNumber.get(sym.toLowerCase()) ?? 0,
       priceUsd: prices?.[sym] ?? null, color: TOKENS.find(t => t.sym === sym)?.color ?? '#52525b',
-      balText: undefined as string | undefined, readOnly: false,
+      balText: undefined as string | undefined, readOnly: false, lithic: false,
     })).filter(r => r.balNum > 0),
-    // Lithic tokens (LAX on Lithosphere mainnet, and Makalu's when added) —
-    // view-only for now and unpriced, since the LAX price feeds track the
-    // older EVM token. Exact amount text from base units.
+    /* Lithic tokens (LAX on Lithosphere mainnet). Unpriced, since the LAX
+       price feeds track the older EVM token — a different asset. Exact
+       amount text from base units.
+
+       `lithic` is what makes this a Lithic row: it decides which detail
+       screen opens. `readOnly` is a separate question — whether the asset
+       can be sent — and it comes from the same check the Send screen runs.
+       They used to be one flag, so the row read "View only" and offered no
+       Send while the Send screen happily sent LAX. */
     ...lithicTokens.map((row) => ({
       key: `${row.token.symbol}@${row.token.chainId}:native`,
       sym: row.token.symbol,
@@ -352,7 +363,9 @@ export function PortfolioView() {
       chainId: row.token.chainId as number | undefined,
       balNum: row.ok ? Number(row.read.balanceFormatted) : 0,
       priceUsd: null, color: '#a3e635',
-      balText: row.ok ? row.text : '—', readOnly: true,
+      balText: row.ok ? row.text : '—',
+      readOnly: !canSendLithic(row.token, LITHIC_SENDS_FLAG),
+      lithic: true,
     })),
   ].sort((a, b) => (a.chainId === 9005 ? -1 : 0) - (b.chainId === 9005 ? -1 : 0));
   const _raw = rowsRaw.map(r => ({
@@ -379,6 +392,7 @@ export function PortfolioView() {
     priceKnown: r.priceUsd != null,
     price: r.readOnly ? 'View only' : r.priceUsd != null ? fmtUsd(r.priceUsd, 4) : '—',
     readOnly: r.readOnly,
+    lithic: r.lithic,
   }));
   let offset = 0;
   const r = 70, circ = 2 * Math.PI * r;
@@ -440,9 +454,9 @@ export function PortfolioView() {
                 {coins.map(c => (
                   <tr
                     key={c.key}
-                    onClick={() => c.readOnly ? setNativeDetail(c.chainId ?? null) : setDetail({ sym: c.sym, chainId: c.chainId })}
+                    onClick={() => c.lithic ? setNativeDetail(c.chainId ?? null) : setDetail({ sym: c.sym, chainId: c.chainId })}
                     tabIndex={0}
-                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (c.readOnly) setNativeDetail(c.chainId ?? null); else setDetail({ sym: c.sym, chainId: c.chainId }); } }}
+                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (c.lithic) setNativeDetail(c.chainId ?? null); else setDetail({ sym: c.sym, chainId: c.chainId }); } }}
                     style={{ cursor: 'pointer' }}
                   >
                     <td>
