@@ -113,6 +113,9 @@ https://thanos.fi/privacy is the canonical document.
 ## What's New in this version (release notes, 4,000 chars max)
 
 ```
+• Prices for Lithosphere-ecosystem tokens now come from Ignite's own
+  live market, not a placeholder — more of them are priced, and none
+  show a stale number when Ignite disagrees.
 • Send LAX on Lithosphere Mainnet, from the same Send screen as every
   other coin.
 • Wallets & accounts shows each wallet's own addresses. Switching
