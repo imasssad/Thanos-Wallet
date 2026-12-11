@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { id } from 'ethers';
 import {
   estimateLithicTransferGas,
+  fetchLithicHistoryRows,
   fetchLithicTransfers,
   reviewSigningRequest,
   LITHIC_FT_SIGNATURES,
@@ -312,6 +313,85 @@ describe('history', () => {
     expect(filters[0]).toMatchObject({ address: NATIVE_LITHIC_GATEWAY, topics: [LITHIC_LOG_TOPIC] });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ direction: 'out', counterparty: RECIPIENT, amount: '2.0', symbol: 'LAX' });
+  });
+
+  /* A received LAX raised the balance and appeared nowhere in Activity:
+     a node cannot list past transactions and LithoScan indexes only LITHO,
+     so the gateway's logs are the only record there is. */
+  it('reads a transfer into Activity rows, with the block time', async () => {
+    const { rows, failed } = await fetchLithicHistoryRows(HOLDER, LITHO_MAINNET_CHAIN_ID, {
+      rpcUrl: 'https://rpc.example',
+      maxWindows: 1,
+      networkName: 'Lithosphere',
+      fetchImpl: fakeRpc((method) => {
+        if (method === 'eth_chainId') return CHAIN_HEX;
+        if (method === 'eth_blockNumber') return '0xe4e4e4';
+        if (method === 'eth_getBlockByNumber') return { timestamp: '0x6762a580' };
+        return [logFor(MAINNET_LAX.nativeTarget.toLowerCase())];
+      }) as never,
+    });
+
+    expect(failed).toEqual([]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      hash: `0x${'ab'.repeat(32)}`,
+      chain: 'evm',
+      chainId: LITHO_MAINNET_CHAIN_ID,
+      networkName: 'Lithosphere',
+      sym: 'LAX',
+      direction: 'out',
+      amount: '2.0',
+      counterparty: RECIPIENT,
+      status: 'confirmed',
+      ts: 0x6762a580 * 1000,
+    });
+    // A Lithic token is not an ERC-20: a client that saw an address here
+    // would look for ERC-20 metadata where there is no code.
+    expect('tokenAddress' in rows[0]).toBe(false);
+  });
+
+  it('keeps the row when the block time cannot be read, rather than guessing', async () => {
+    const { rows } = await fetchLithicHistoryRows(HOLDER, LITHO_MAINNET_CHAIN_ID, {
+      rpcUrl: 'https://rpc.example',
+      maxWindows: 1,
+      fetchImpl: fakeRpc((method) => {
+        if (method === 'eth_chainId') return CHAIN_HEX;
+        if (method === 'eth_blockNumber') return '0xe4e4e4';
+        if (method === 'eth_getBlockByNumber') throw new Error('no such block');
+        return [logFor(MAINNET_LAX.nativeTarget.toLowerCase())];
+      }) as never,
+    });
+    expect(rows).toHaveLength(1);
+    // The screens render 0 as "—"; a made-up time would misplace the row.
+    expect(rows[0].ts).toBe(0);
+  });
+
+  it('names the token it could not read instead of returning nothing', async () => {
+    const { rows, failed } = await fetchLithicHistoryRows(HOLDER, LITHO_MAINNET_CHAIN_ID, {
+      rpcUrl: 'https://rpc.example',
+      networkName: 'Lithosphere',
+      fetchImpl: fakeRpc((method) => {
+        if (method === 'eth_chainId') throw new Error('rpc down');
+        return [];
+      }) as never,
+    });
+    expect(rows).toEqual([]);
+    expect(failed).toEqual(['LAX on Lithosphere']);
+  });
+
+  it('asks for no block times unless told to', async () => {
+    const methods: string[] = [];
+    await fetchLithicTransfers(HOLDER, MAINNET_LAX, {
+      rpcUrl: 'https://rpc.example',
+      maxWindows: 1,
+      fetchImpl: fakeRpc((method) => {
+        methods.push(method);
+        if (method === 'eth_chainId') return CHAIN_HEX;
+        if (method === 'eth_blockNumber') return '0xe4e4e4';
+        return [logFor(MAINNET_LAX.nativeTarget.toLowerCase())];
+      }) as never,
+    });
+    expect(methods).not.toContain('eth_getBlockByNumber');
   });
 
   it('skips a window the node refuses instead of losing the rest', async () => {

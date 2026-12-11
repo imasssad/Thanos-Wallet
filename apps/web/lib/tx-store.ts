@@ -14,7 +14,8 @@
  * Storage key: thanos.pending_txs (JSON array of PendingTx)
  */
 
-import { fetchChainHistory, type HistoryAddresses, type HistoryRow } from '@thanos/sdk-core';
+import { fetchChainHistory, fetchLithicHistoryRows, type HistoryAddresses, type HistoryRow } from '@thanos/sdk-core';
+import { EVM_CHAINS, browserRpcUrl } from './evm-chains';
 
 export type PendingTxStatus = 'broadcast' | 'replaced' | 'confirmed' | 'failed';
 
@@ -431,6 +432,9 @@ export function mergeHistoryRows(saved: PendingTx[], rows: HistoryRow[], now = D
   return { list: kept, changed: changed || kept.some(t => added.has(t)) };
 }
 
+/** Lithosphere Mainnet — the only chain with Lithic tokens today. */
+const LITHOSPHERE_CHAIN_ID = 9005;
+
 let syncing = false;
 /** Save the wallet's transfers from each network's explorer (sdk-core
  *  fetchChainHistory) into the history: every network the explorers cover
@@ -448,6 +452,20 @@ export async function syncExplorerHistory(address: string, others: OtherHistoryA
     const knownTokens = full
       ? await import('./custom-assets').then(m => m.allEvmTokens().map(t => ({ chainId: t.chainId, address: t.address }))).catch(() => [])
       : [];
+    /* The gateway's own logs, for the Lithic tokens (LAX). No explorer
+       indexes them and a node cannot list an address's transactions, so
+       without this a received LAX raises the balance and shows up nowhere
+       in Activity. Read on every sync: it is Lithosphere only, and the
+       window walk is bounded. */
+    const lithoRpc = EVM_CHAINS.find(c => c.chainId === LITHOSPHERE_CHAIN_ID)?.rpcUrl;
+    const lithic = lithoRpc
+      ? fetchLithicHistoryRows(address, LITHOSPHERE_CHAIN_ID, {
+        rpcUrl: browserRpcUrl(lithoRpc),
+        networkName: 'Lithosphere',
+        maxWindows: full ? 12 : 3,
+      }).then(r => r.rows, () => [])
+      : Promise.resolve([]);
+
     const { rows } = await fetchChainHistory({ evm: address, ...others }, {
       sources:      full ? 'all' : 'lithosphere',
       lithoPages:   full ? 5 : 1,
@@ -460,7 +478,7 @@ export async function syncExplorerHistory(address: string, others: OtherHistoryA
     // every refresh.
     if (full) { try { localStorage.setItem(syncKey(address), String(Date.now())); } catch { /* storage off */ } }
     // Re-read: a send may have been saved while the explorers answered.
-    const { list, changed } = mergeHistoryRows(loadPendingTxs(), rows);
+    const { list, changed } = mergeHistoryRows(loadPendingTxs(), [...rows, ...await lithic]);
     if (changed) saveAll(list);
     return changed;
   } finally {

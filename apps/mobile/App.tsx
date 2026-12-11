@@ -837,6 +837,37 @@ function heldTokenRows(tokens: HeldToken[], prices: Record<string, number>, list
 const LITHIC_SENDS_FLAG =
   (typeof process !== 'undefined' ? process.env?.EXPO_PUBLIC_THANOS_LITHIC_SENDS : undefined) as string | undefined;
 
+/** Lithosphere's RPC for a Lithic token: a built-in network or one the
+ *  user added. Null when the wallet has no network for that chain. */
+async function lithicRpcFor(chainId: number): Promise<string | null> {
+  const [custom, ext] = await Promise.all([import('./lib/custom-assets'), import('./lib/evm-external')]);
+  return ext.EXT_EVM_CHAINS.find((c) => c.chainId === chainId)?.rpcUrl
+    ?? custom.customChains().find((c) => c.chainId === chainId)?.rpcUrl
+    ?? null;
+}
+
+/**
+ * Lithic transfers (LAX) as Activity rows.
+ *
+ * No explorer indexes the gateway's logs and a node cannot list an
+ * address's transactions, so without this a received LAX raises the balance
+ * and shows up nowhere in Activity. Never throws: Activity still paints
+ * from the explorers when the RPC is unreachable.
+ */
+async function readLithicHistory(address: string, maxWindows: number) {
+  try {
+    const lithic = await import('./lib/native-lithic');
+    const rpcUrl = await lithicRpcFor(lithic.LITHO_MAINNET_CHAIN_ID);
+    if (!rpcUrl) return [];
+    const { rows } = await lithic.fetchLithicHistoryRows(address, lithic.LITHO_MAINNET_CHAIN_ID, {
+      rpcUrl, networkName: 'Lithosphere', maxWindows,
+    });
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
 async function readLithicAssets(address: string): Promise<DisplayAsset[]> {
   const [lithic, custom, ext] = await Promise.all([
     import('./lib/native-lithic'), import('./lib/custom-assets'), import('./lib/evm-external'),
@@ -1399,6 +1430,12 @@ function useActivity(address: string, seed?: string[]): ActivityState {
       } else {
         evm = fetchChainHistory({ evm: address }, { sources: 'lithosphere' });
       }
+      /* The gateway's own logs, for the Lithic tokens (LAX). No explorer
+         indexes them and a node cannot list an address's transactions, so
+         without this a received LAX raises the balance and shows up nowhere
+         in Activity. Lithosphere only, and the window walk is bounded. */
+      const lithicRows = readLithicHistory(address, full ? 12 : 3);
+
       const res = await evm.catch(() => null);
       if (!res || (res.rows.length === 0 && res.failed.includes('lithosphere'))) {
         // PRESERVE offline contract: keep whatever items we have, flag
@@ -1407,7 +1444,7 @@ function useActivity(address: string, seed?: string[]): ActivityState {
         if (!cancelled) { setLoading(false); setOffline(true); }
         return;
       }
-      await save(res.rows);
+      await save([...res.rows, ...await lithicRows]);
       if (!cancelled) { setLoading(false); setOffline(false); }
       const more = native ? await native : null;
       if (more?.rows.length) await save(more.rows);
@@ -5376,6 +5413,10 @@ interface ReceiveNetworkRow { id: string; name: string; sym: string; chainId?: n
 const RECEIVE_ASSETS: Record<ReceiveChain, Array<{ sym: string; name: string }>> = {
   'lithosphere-mainnet': [
     { sym: 'LITHO', name: 'Lithosphere' },
+    // The Lithic LAX. Named here because it is in no ERC-20 catalog — it
+    // lives behind the gateway — so without this line the one asset the
+    // ecosystem is built around could not be chosen on Receive.
+    { sym: 'LAX', name: 'Lithosphere Algorithmic' },
   ],
   bitcoin: [{ sym: 'BTC',  name: 'Bitcoin' }],
   solana:  [{ sym: 'SOL',  name: 'Solana' }],

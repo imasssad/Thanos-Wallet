@@ -313,7 +313,11 @@ function chainLabel(chainId: number): string {
  *  eth_sendRawTransaction is deliberately absent — broadcasting stays with
  *  each client's signer, so this module can never put a transaction on
  *  chain. */
-const READ_METHODS = new Set(['eth_chainId', 'eth_blockNumber', 'eth_call', 'eth_getLogs', 'eth_estimateGas']);
+const READ_METHODS = new Set([
+  'eth_chainId', 'eth_blockNumber', 'eth_call', 'eth_getLogs', 'eth_estimateGas',
+  // Block times for history rows: the gateway's logs carry none.
+  'eth_getBlockByNumber',
+]);
 /** `eth_call` is refused outright without a non-zero `from` ("EVM origin does
  *  not match message sender"). For a read it is only an execution context —
  *  any address works, and this one signs nothing. */
@@ -344,10 +348,16 @@ function rpcClient({ rpcUrl, fetchImpl, timeoutMs = 15_000 }: NativeReadOptions)
       const j = (await r.json()) as { jsonrpc?: string; id?: number; result?: unknown; error?: unknown };
       need(j && j.jsonrpc === '2.0' && j.id === requestId, 'RPC response id/version differs');
       need(!j.error && j.result != null, `RPC rejected ${method}: ${JSON.stringify(j.error ?? null)}`);
-      need(
-        method === 'eth_getLogs' ? Array.isArray(j.result) : typeof j.result === 'string',
-        `Unexpected result type for ${method}`,
-      );
+      /* Most of these answer with a hex string; two do not — eth_getLogs
+         with an array, eth_getBlockByNumber with the block object. Checked
+         per method so a node that answers the wrong shape is caught here
+         rather than halfway through parsing it. */
+      const shapeOk = method === 'eth_getLogs'
+        ? Array.isArray(j.result)
+        : method === 'eth_getBlockByNumber'
+          ? typeof j.result === 'object' && !Array.isArray(j.result)
+          : typeof j.result === 'string';
+      need(shapeOk, `Unexpected result type for ${method}`);
       return j.result as T;
     } finally {
       clearTimeout(timer);
@@ -873,6 +883,10 @@ export interface LithicTransferRow {
   symbol: string;
   chainId: number;
   nativeTarget: string;
+  /** Epoch ms of the block, when `timestamps` was asked for and the block
+   *  could be read. The gateway's logs carry no time of their own, so this
+   *  costs one `eth_getBlockByNumber` per distinct block. */
+  ts?: number;
 }
 
 export interface LithicHistoryOptions extends NativeReadOptions {
@@ -884,6 +898,12 @@ export interface LithicHistoryOptions extends NativeReadOptions {
   windowSize?: number;
   /** Stop after this many requests, newest window first (default 12). */
   maxWindows?: number;
+  /** Also read each matched transfer's block time (off by default). Only
+   *  the blocks of the rows that matched are read, newest first, at most
+   *  `maxTimestampBlocks` of them. */
+  timestamps?: boolean;
+  /** Cap on those block reads (default 40). */
+  maxTimestampBlocks?: number;
 }
 
 const HEX = (n: number): string => `0x${n.toString(16)}`;
@@ -966,7 +986,106 @@ export async function fetchLithicTransfers(
     }
     to = from - 1;
   }
-  return rows.sort((a, b) => b.blockNumber - a.blockNumber || b.id.localeCompare(a.id));
+  const sorted = rows.sort((a, b) => b.blockNumber - a.blockNumber || b.id.localeCompare(a.id));
+  return options.timestamps ? await stampBlockTimes(sorted, rpc, options.maxTimestampBlocks ?? 40) : sorted;
+}
+
+/**
+ * Fill in each row's `ts` from its block.
+ *
+ * One read per distinct block, newest first, capped: a wallet's own
+ * transfers are few, but a cap keeps a long history from turning into
+ * hundreds of calls. A block that cannot be read leaves `ts` unset rather
+ * than guessing a time, and the screens render that as "—".
+ */
+async function stampBlockTimes(
+  rows: readonly LithicTransferRow[],
+  rpc: <T>(method: string, params?: unknown[]) => Promise<T>,
+  maxBlocks: number,
+): Promise<LithicTransferRow[]> {
+  const blocks = [...new Set(rows.map((r) => r.blockNumber).filter((n) => n > 0))].slice(0, Math.max(0, maxBlocks));
+  const times = new Map<number, number>();
+  for (const block of blocks) {
+    try {
+      const head = await rpc<unknown>('eth_getBlockByNumber', [HEX(block), false]);
+      const raw = (head as { timestamp?: unknown } | null)?.timestamp;
+      if (typeof raw === 'string' || typeof raw === 'number') {
+        const seconds = Number(BigInt(raw));
+        if (Number.isFinite(seconds) && seconds > 0) times.set(block, seconds * 1000);
+      }
+    } catch { /* one unreadable block must not lose the row */ }
+  }
+  return rows.map((r) => (times.has(r.blockNumber) ? { ...r, ts: times.get(r.blockNumber)! } : r));
+}
+
+/**
+ * One transfer, in the shape every client's Activity list uses
+ * (`HistoryRow` in history/chain-history.ts).
+ *
+ * Deliberately structural rather than an import: chain-history.ts is
+ * dependency-free so the mobile app can carry a twin of it, and this file
+ * is the one place Lithic logs are read. `tokenAddress` is left unset on
+ * purpose — a Lithic token is not an ERC-20, and a client that saw one
+ * there would go looking for ERC-20 metadata at an address with no code.
+ */
+export interface LithicHistoryRow {
+  id: string;
+  hash: string;
+  chain: 'evm';
+  chainId: number;
+  networkName: string;
+  sym: string;
+  direction: 'in' | 'out';
+  amount: string;
+  counterparty: string;
+  /** Epoch ms, or 0 when the block time could not be read. */
+  ts: number;
+  status: 'confirmed';
+}
+
+/**
+ * Every Lithic transfer involving `owner` on `chainId`, as Activity rows.
+ *
+ * This is why it exists: a node cannot list an address's past transactions
+ * and LithoScan indexes only LITHO, so a received LAX used to raise the
+ * balance and appear nowhere in Activity. The gateway's own logs are the
+ * only record, and this is the one place they are read.
+ *
+ * Never throws for a token it could not read: that token's name goes in
+ * `failed` and the rest still return, matching `fetchChainHistory`.
+ */
+export async function fetchLithicHistoryRows(
+  owner: string,
+  chainId: number,
+  options: LithicHistoryOptions & { networkName?: string },
+): Promise<{ rows: LithicHistoryRow[]; failed: string[] }> {
+  const rows: LithicHistoryRow[] = [];
+  const failed: string[] = [];
+  const networkName = options.networkName ?? chainLabel(chainId);
+
+  for (const token of knownLithicTokens(chainId)) {
+    try {
+      const transfers = await fetchLithicTransfers(owner, token, { timestamps: true, ...options });
+      for (const t of transfers) {
+        rows.push({
+          id: `${t.id}:lithic`,
+          hash: t.txHash,
+          chain: 'evm',
+          chainId: t.chainId,
+          networkName,
+          sym: t.symbol,
+          direction: t.direction,
+          amount: t.amount,
+          counterparty: t.counterparty,
+          ts: t.ts ?? 0,
+          status: 'confirmed',
+        });
+      }
+    } catch {
+      failed.push(`${token.symbol} on ${networkName}`);
+    }
+  }
+  return { rows: rows.sort((a, b) => b.ts - a.ts || b.id.localeCompare(a.id)), failed };
 }
 
 /** Balance for a list row, from exact base units: thousands separators and at

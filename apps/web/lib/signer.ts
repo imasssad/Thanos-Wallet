@@ -137,8 +137,10 @@ export async function sendNativeEvm(input: NativeSendInput): Promise<SendResult>
   };
 }
 
-/** Lithic sends stay off until a transfer has been confirmed on a real
- *  build; balances, history and transaction decoding are unaffected. */
+/** The kill switch for Lithic sends, not an opt-in: unset means ON, as it
+ *  has since PR #71 turned mainnet LAX sends on in every client. Set
+ *  NEXT_PUBLIC_THANOS_LITHIC_SENDS to "0" to take sends away without a
+ *  release; balances, history and transaction decoding are unaffected. */
 const LITHIC_SENDS_FLAG = process.env.NEXT_PUBLIC_THANOS_LITHIC_SENDS;
 
 export interface LithicSendInput {
