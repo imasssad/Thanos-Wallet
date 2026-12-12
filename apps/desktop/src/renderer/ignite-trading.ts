@@ -160,11 +160,14 @@ export function useIgniteReach(enabled: boolean): ReachState {
       .then(undefined, async (e: unknown) => {
         if (cancelled) return;
         const message = describeIgniteFailure(e);
-        if (e instanceof IgniteUnavailable && e.code === 'RATE_LIMITED') {
-          setState({ reach: 'down', markets: [], message });
-          // Back off for exactly as long as Ignite asked, then try once
-          // more. Capped so a silly Retry-After cannot park the screen.
-          const wait = Math.min(Math.max(e.retryAfterSeconds ?? 30, 1), 120);
+        /* A rate limit or a restart: both say "wait", and Ignite's own
+           Retry-After says how long — 1 second on the proxy's burst 429, 5
+           on a restart (their note, 2026-12-11). Reported as `busy` so the
+           screen says so rather than claiming trading is closed, then tried
+           again once. Capped so a silly Retry-After cannot park the screen. */
+        if (e instanceof IgniteUnavailable && (e.code === 'RATE_LIMITED' || e.code === 'RESTARTING')) {
+          setState({ reach: 'busy', markets: [], message });
+          const wait = Math.min(Math.max(e.retryAfterSeconds ?? 5, 1), 120);
           timer = setTimeout(() => { if (!cancelled) setAttempt(n => n + 1); }, wait * 1000);
           return;
         }

@@ -44,6 +44,9 @@ const ONE = 10n ** BigInt(SCALE);
 
 export type IgniteUnavailableCode =
   | 'RATE_LIMITED'
+  /** A restart: 503, or a 502 while Ignite's CORS update is not yet live.
+   *  Transient and worth re-asking, unlike a refusal. */
+  | 'RESTARTING'
   | 'RESTRICTED_JURISDICTION'
   | 'NOT_FOUND'
   | 'SERVER_ERROR'
@@ -272,6 +275,12 @@ async function getJson(path: string, options: IgniteRequestOptions): Promise<unk
           Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined);
       case 451:
         throw new IgniteUnavailable('Ignite is not available in this location', 'RESTRICTED_JURISDICTION');
+      case 502:
+      case 503:
+      case 504:
+        // A restart, which Ignite answers with Retry-After: 5.
+        throw new IgniteUnavailable('Ignite is restarting', 'RESTARTING',
+          Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 5);
       case 404:
         throw new IgniteUnavailable('Ignite does not list this market', 'NOT_FOUND');
       default:

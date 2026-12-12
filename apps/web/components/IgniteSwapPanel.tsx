@@ -184,6 +184,9 @@ export function IgniteSwapPanel() {
           <strong style={{ color: 'var(--text-primary)' }}>{
             reach === 'restricted' ? 'Prices are live from Ignite. Trading isn’t available in your region.'
               : reach === 'offline' ? 'Prices are live from Ignite. The wallet can’t reach its trading API.'
+              /* Ignite asked us to wait and said how long. Not the same as
+                 "not accepting orders": a second later it is fine. */
+              : reach === 'busy' ? 'Prices are live from Ignite. Its trading API is busy — trying again.'
               : reach === 'down' ? 'Prices are live from Ignite. Its trading API isn’t accepting orders right now.'
               : reach === 'probing' ? 'Prices are live from Ignite.'
               /* What is left is a reply the browser would not show us. On
@@ -195,6 +198,8 @@ export function IgniteSwapPanel() {
           <div style={{ marginTop: 4 }}>
             {reach === 'restricted'
               ? 'Ignite declined this connection. Prices stay visible.'
+              : reach === 'busy'
+                ? (reachMessage ?? 'Ignite asked us to try again in a moment.')
               : reach === 'down'
                 ? (reachMessage ?? 'Ignite answered, but not with anything tradable.')
                 : reach === 'offline'

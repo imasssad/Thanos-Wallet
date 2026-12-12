@@ -320,7 +320,7 @@ test.describe('Swap — depositing into Ignite', () => {
     await expect(page.getByText('12 confirmations')).toBeVisible();
     // The warnings that belong to an address someone can send to.
     await expect(page.getByText(/Send USDC on ethereum and nothing else/)).toBeVisible();
-    await expect(page.getByText(/publishes no withdrawal endpoint/).first()).toBeVisible();
+    await expect(page.getByText(/2FA code and a signature/).first()).toBeVisible();
   });
 
   test('checks an amount against the venue’s minimum before anything is sent', async ({ page }) => {
@@ -363,8 +363,11 @@ test.describe('Swap — depositing into Ignite', () => {
     await page.getByLabel('Asset to deposit').selectOption('LAX');
     await page.getByLabel('Chain to deposit on').selectOption('9005');
 
+    /* Held shut by the wallet, not merely undescribed by the config: Ignite
+       asked us to wait for their message rather than watch the address
+       field, because the first phase is for test accounts (2026-12-11). */
     await expect(page.getByText(/Can’t set this deposit up/)).toBeVisible();
-    await expect(page.getByText(/no contract address/)).toBeVisible();
+    await expect(page.getByText(/opening in stages/)).toBeVisible();
     await expect(page.getByText(/nothing refunds a deposit/)).toBeVisible();
     await expect(page.getByText('0x645F6b116a33b3939541063ffc7a42D4E34F8Fdd')).toHaveCount(0);
 
@@ -407,7 +410,7 @@ test.describe('Swap — sending a deposit from the wallet', () => {
     await expect(page.getByText(/This leaves self-custody/)).toBeVisible();
     // The standing notice below carries the withdrawal line; the
     // confirmation now says it in its own words, so this stays at one.
-    await expect(page.getByText(/publishes no withdrawal endpoint/)).toHaveCount(1);
+    await expect(page.getByText(/2FA code and a signature/)).toHaveCount(1);
 
     // And it is still only a confirmation: nothing has been sent.
     await expect(page.getByRole('button', { name: 'Send deposit' })).toBeVisible();

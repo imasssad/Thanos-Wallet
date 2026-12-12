@@ -148,7 +148,10 @@ export function IgniteDepositPanel({ initialSymbol, marketChainId }: {
         }}>
           <strong style={{ color: 'var(--amber, #fbbf24)' }}>Can’t set this deposit up.</strong>
           <div style={{ marginTop: 4 }}>{answer.refusal.reason}</div>
-          {answer.refusal.code === 'NO_TOKEN_ADDRESS' && (
+          {/* Also for a HELD route: the hazard is the same, and worse
+              while the route is shut — someone sending to the escrow
+              address by hand gets nothing back. */}
+          {(answer.refusal.code === 'NO_TOKEN_ADDRESS' || answer.refusal.code === 'HELD') && (
             <div style={{ marginTop: 4 }}>Don’t send it by hand — nothing refunds a deposit the venue can’t match.</div>
           )}
         </div>

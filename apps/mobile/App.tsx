@@ -6699,7 +6699,10 @@ function IgniteDepositPanel({ initialSymbol, marketChainId }: {
         }}>
           <Text style={{ color: C.yellow, fontSize: 12, fontWeight: '700' }}>Can’t set this deposit up.</Text>
           <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>{answer.refusal.reason}</Text>
-          {answer.refusal.code === 'NO_TOKEN_ADDRESS' && (
+          {/* Also for a HELD route: the hazard is the same, and worse
+              while the route is shut — someone sending to the escrow
+              address by hand gets nothing back. */}
+          {(answer.refusal.code === 'NO_TOKEN_ADDRESS' || answer.refusal.code === 'HELD') && (
             <Text style={{ color: C.textSecondary, fontSize: 12, lineHeight: 17 }}>
               Don’t send it by hand either: a transfer the venue cannot match to a deposit is not
               refunded by anything the wallet controls.
@@ -6943,6 +6946,25 @@ function IgniteTradePanel({ route, quote, amount, markets }: {
 
       <Row label={`${spendAsset || 'Balance'} available`} value={held ? forDisplay(held) : '—'}/>
       <Row label="Fees" value={market ? `${market.takerFeeBps / 100}% taker` : '—'} tone={C.textSecondary}/>
+      {/* Ignite's own 24h figure, from /v1/markets. Null where it has no 24h
+          reference price (their note, 2026-12-11), and then this row stays
+          away rather than printing a 0% that reads as "flat". */}
+      {market?.change24h != null && (
+        <Row
+          label="24h"
+          value={`${market.change24h >= 0 ? '+' : ''}${market.change24h.toFixed(2)}%`}
+          tone={market.change24h >= 0 ? C.green : C.red}
+        />
+      )}
+
+      {/* A market Ignite has paused takes no orders. Said before the amount
+          is typed rather than as a refusal after — USDT is paused today
+          (their note, 2026-12-11). */}
+      {market && (market.status !== 'active' || !market.tradingEnabled) && (
+        <Text style={{ color: C.yellow, fontSize: 12, lineHeight: 17, marginTop: 6 }}>
+          {`Ignite has ${market.status === 'delisted' ? 'delisted' : 'paused'} ${market.symbol}. No orders can be placed on it right now.`}
+        </Text>
+      )}
 
       {/* The LAX rule, stated before the order rather than after a 400:
           Ignite only spends LAX it can trace to this market's own contract. */}
@@ -7186,6 +7208,9 @@ function IgniteSwapPanel() {
             {!IGNITE_TRADING_ENABLED ? 'Prices are live from Ignite. Trading is off in this build.'
               : reach === 'restricted' ? 'Prices are live from Ignite. Trading isn’t available in your region.'
                 : reach === 'offline' ? 'Prices are live from Ignite. The wallet can’t reach its trading API.'
+                  /* Ignite asked us to wait and said how long. Not the same
+                     as "not accepting orders": a second later it is fine. */
+                  : reach === 'busy' ? 'Prices are live from Ignite. Its trading API is busy — trying again.'
                   : reach === 'down' ? 'Prices are live from Ignite. Its trading API isn’t accepting orders right now.'
                     : 'Prices are live from Ignite.'}
           </Text>
@@ -7194,6 +7219,8 @@ function IgniteSwapPanel() {
               ? 'This build shows prices only. Ignite holds funds while they trade.'
               : reach === 'restricted'
                 ? 'Ignite declined this connection. Prices stay visible.'
+                : reach === 'busy'
+                  ? (reachMessage ?? 'Ignite asked us to try again in a moment.')
                 : reach === 'down'
                   ? (reachMessage ?? 'Ignite answered, but not with anything tradable.')
                   : reach === 'offline'
