@@ -131,12 +131,20 @@ In the wallet:
 - `IgniteMarket` carries `change24h` and `markPrice`. The trade panels show
   the change, coloured, and leave the row out entirely when it is null — a
   0% would read as "this did not move".
-- Prices still come from the public tickers route alone, because
-  `/v1/markets` is region-checked and a price must not depend on where the
-  user is. The consequence is written down in `swaps/ignite-pricing.ts`: an
-  asset with no trade in 24 hours has no price, which is why XRP appeared
-  and vanished while this was being built. It is reported as "no price"
-  rather than papered over.
+- Prices never come from `/v1/markets`, because it is region-checked and a
+  price must not depend on where the user is — so `markPrice` is not
+  available to the price module, whatever it would solve.
+- **Superseded 2026-12-13.** The sentence that used to stand here said an
+  asset with no trade in 24 hours simply has no price. That held until the
+  quiet market was LAX: every dollar-quoted LAX market dropped out of the
+  tickers at once, taking LAX and the eight tokens quoted against it, and
+  LITHO followed an hour later — 3 priced symbols out of 12, the chain's
+  own coin among the missing. Those books were still quoted on both sides
+  the whole time, on the public market-data route.
+  `swaps/ignite-pricing.ts` now reads the resting book of a quiet market
+  when a symbol the wallet needs is absent from the tickers. A quoted mid
+  never displaces a traded price, and a symbol with neither is still
+  reported as "no price" rather than papered over.
 
 ---
 

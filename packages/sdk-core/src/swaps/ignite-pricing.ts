@@ -42,9 +42,17 @@
  *
  * A market with no trade in the last 24 hours is not in the tickers list at
  * all (their note, same day) — which is why an asset can have a price one
- * minute and none the next, as XRP did while this was built. That is
- * reported honestly as "no price" rather than papered over: the mark price
- * that would cover it lives on the same region-checked route.
+ * minute and none the next, as XRP did while this was built. On 2026-12-13
+ * that took out every dollar-quoted LAX market at once, and with LAX the
+ * eight tokens quoted against it; LITHO followed an hour later. Ignite's
+ * own answer, `markPrice`, lives on the region-checked /v1/markets, so it
+ * cannot be the fix here.
+ *
+ * The books are still quoted, though, on the public market-data route. So
+ * a symbol left unpriced by the tickers is looked for in the resting book
+ * of its quiet market instead — see `IgniteBookMid` below. A quoted price
+ * never displaces a traded one, and a symbol with neither is still
+ * reported honestly as "no price" rather than papered over.
  *
  * A thin book is still a real price, but it is worth knowing how thin: each
  * price carries the market it came from and that market's USD volume, so a
