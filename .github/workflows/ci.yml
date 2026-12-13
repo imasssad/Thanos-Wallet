@@ -132,6 +132,46 @@ jobs:
       # had no test suite at all until this one.
       - run: pnpm --filter @thanos/desktop test
 
+  e2e-web:
+    name: e2e (web wallet)
+    runs-on: ubuntu-latest
+    # The suite builds the web app (next build, a few minutes), starts a
+    # local Hardhat chain for the MultiSig spec, and runs ~60 browser tests.
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+
+      # Pinned by @playwright/test's own version, so the browser always
+      # matches the runner — never `playwright install` a floating latest.
+      - name: Install Playwright's chromium
+        run: pnpm --filter @thanos/web exec playwright install --with-deps chromium
+
+      # playwright.config.ts starts the server itself: a PRODUCTION build,
+      # because the wallet's CSP omits 'unsafe-eval' and `next dev` needs
+      # eval, so dev renders blank under the policy that actually ships.
+      - name: Run the e2e suite
+        run: pnpm --filter @thanos/web test:e2e
+        env:
+          NEXT_PUBLIC_LITHO_RPC:        https://rpc.litho.ai
+          NEXT_PUBLIC_REOWN_PROJECT_ID: 6d05d9a84112ca2f7c1bb77a76a18c81
+          NEXT_PUBLIC_MULTX_API_URL:    https://bridge.litho.ai
+
+      # A browser failure is unreadable from the log alone — the trace (kept
+      # on the first retry) is what makes it diagnosable without a local repro.
+      - name: Keep the report and traces from a failed run
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          retention-days: 7
+
   integration-pg:
     name: integration (api ↔ real Postgres)
     runs-on: ubuntu-latest
