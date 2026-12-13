@@ -258,7 +258,11 @@ const priceWorker = new Worker<PriceRefreshJob>(
           the cache, and the clients render "—". */
     const igniteOwned = new Set<string>(IGNITE_PRICED_SYMBOLS);
     try {
-      const fromIgnite = await fetchIgniteUsdPrices();
+      /* The second argument names the symbols worth one extra book read
+         when a market went 24h without a fill and so vanished from the
+         tickers — on 2026-12-13 that silently blanked LAX, the eight
+         tokens quoted against it, and then LITHO. */
+      const fromIgnite = await fetchIgniteUsdPrices(10_000, IGNITE_PRICED_SYMBOLS);
       /* Everything Ignite priced goes in, whether or not it is in
          `requested`. The repeatable job's payload was stored by whichever
          worker first registered it, so an older one names none of the

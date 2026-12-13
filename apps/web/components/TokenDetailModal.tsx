@@ -28,7 +28,7 @@ import {
   type TokenHistory, type TokenMarketDetails, type TokenRange,
 } from '@thanos/sdk-core';
 import { TOKENS, explorerUrl, type Token } from '../lib/tokens';
-import { convertFromUsd, withCurrencyAffix } from '@thanos/sdk-core';
+import { convertFromUsd, withCurrencyAffix, canSendLithic, lithicCoinId, LITHIC_ASSET_NOTE, NATIVE_LITHIC_GATEWAY } from '@thanos/sdk-core';
 import { useDisplayCurrency } from '../lib/use-fx';
 import { getEvmChainMerged, allTokensForChain } from '../lib/custom-assets';
 import { getEvmProvider } from '../lib/evm-chains';
@@ -38,12 +38,17 @@ import { pendingActivityRows } from '../lib/tx-store';
 import { TokenIcon } from './TokenIcon';
 import { useWallet } from './shell/AppShell';
 import { SendModal, ReceiveModal } from './modals';
+import type { NativeLaxState } from '../lib/native-lax';
 
 /* Symbols whose CoinGecko feed is a PROXY for another asset — the data is
  * real but belongs to the underlying coin, and the UI must say so. */
 const PROXY_FEEDS: Record<string, string> = {
   LitBTC: 'Bitcoin (BTC) — LitBTC is its wrapped form',
 };
+
+/** Kill switch for Lithic sends (default on) — the same build constant the
+ *  Send screen reads. */
+const LITHIC_SENDS_FLAG = process.env.NEXT_PUBLIC_THANOS_LITHIC_SENDS;
 
 /* ─── Local formatting (mirrors views.tsx fmt helpers) ─────────────────── */
 
@@ -131,11 +136,16 @@ type SubModal = 'send' | 'receive' | null;
 type BalState = { state: 'loading' } | { state: 'offline' } | { state: 'ok'; qty: string; qtyNum: number };
 
 /* Re-renders on display-currency change — see lib/use-fx.ts. */
-export function TokenDetailModal({ sym, chainId, onClose }: {
+export function TokenDetailModal({ sym, chainId, lithicState, onClose }: {
   sym: string;
   /** For EVM-native rows (ETH/BNB/…) the dashboard passes the chain id so
    *  the screen labels the right network and Send pre-seeds correctly. */
   chainId?: number;
+  /** Set for a Lithic row (LAX on Lithosphere). It opens this same screen
+   *  as every other asset — it is the same asset as LAX anywhere else, so
+   *  it gets the same price, chart and rows — and all this adds is the
+   *  gateway-read balance and one line naming what kind of token it is. */
+  lithicState?: NativeLaxState | null;
   onClose: () => void;
 }) {
   useDisplayCurrency();
@@ -161,6 +171,16 @@ export function TokenDetailModal({ sym, chainId, onClose }: {
   // stand-in claims NOTHING it doesn't know: network comes from the passed
   // chainId (or '—').
   const token: Token = useMemo(() => {
+    if (lithicState?.token) {
+      // Everything about this row comes from the Lithic token itself, so a
+      // user-added ERC-20 of the same name can never stand in for it.
+      const t = lithicState.token;
+      return {
+        sym: t.symbol, name: t.name, chain: 'EVM', address: null,
+        decimals: t.decimals, color: '#a3e635', icon: '', priceUsd: 0,
+        balance: '0', change24h: 0, lithic: true, nativeTarget: t.nativeTarget,
+      } as Token;
+    }
     const base: Token = canon ?? {
       sym, name: evmChain ? `${sym} · ${evmChain.name}` : sym,
       chain: 'EVM', address: null, decimals: 18,
@@ -171,10 +191,11 @@ export function TokenDetailModal({ sym, chainId, onClose }: {
     if (onChain) return { ...base, address: onChain.address, decimals: onChain.decimals };
     if (chainRow || makaluOnly) return { ...base, address: null };
     return base;
-  }, [canon, evmChain, chainRow, makaluOnly, sym]);
+  }, [canon, evmChain, chainRow, makaluOnly, sym, lithicState]);
 
   const networkLabel =
-    chainRow ? chainRow.name
+    lithicState ? (lithicState.label || 'Lithosphere')
+    : chainRow ? chainRow.name
     : canon && !makaluOnly && canon.chain !== 'Makalu' ? canon.chain
     : '—';
 
@@ -232,9 +253,19 @@ export function TokenDetailModal({ sym, chainId, onClose }: {
   /* A Lithic token is read through the gateway, not with balanceOf, and its
      own screen (NativeAssetModal) is what shows that balance. Here it must
      not fall through to the native-coin branch, which would print a 0. */
-  const lithicToken = !!token.lithic;
+  const lithicToken = !!token.lithic || !!lithicState;
   const [bal, setBal] = useState<BalState>({ state: 'loading' });
   useEffect(() => {
+    if (lithicState) {
+      // Read through the gateway by useLithicTokens, not with balanceOf.
+      if (lithicState.ok) {
+        const qtyNum = Number(lithicState.read.balanceFormatted);
+        setBal({ state: 'ok', qty: lithicState.text, qtyNum });
+      } else {
+        setBal({ state: 'offline' });
+      }
+      return;
+    }
     if (lithicToken) { setBal({ state: 'offline' }); return; }
     if (!evmAddress || (!chainRow && !nonEvm)) { setBal({ state: 'offline' }); return; }
     if (nonEvm) {
@@ -255,7 +286,7 @@ export function TokenDetailModal({ sym, chainId, onClose }: {
     })().catch(() => { if (!cancel) setBal({ state: 'offline' }); });
     return () => { cancel = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [evmAddress, chainRow?.chainId, token.sym, token.address, nonEvm, lithicToken, live.loading]);
+  }, [evmAddress, chainRow?.chainId, token.sym, token.address, nonEvm, lithicToken, lithicState, live.loading]);
   const balUsd = bal.state === 'ok' && price != null ? bal.qtyNum * price : null;
 
   /* Activity for this token — the wallet's history (lib/tx-store.ts: its
@@ -274,13 +305,20 @@ export function TokenDetailModal({ sym, chainId, onClose }: {
 
   /* Sub-modals (Send / Receive pre-seeded with this token) */
   const [sub, setSub] = useState<SubModal>(null);
+  const lithicTok = lithicState?.token ?? null;
   const sendNetwork =
+    lithicTok                 ? (`evm:${lithicTok.chainId}` as const) :
     chainRow                  ? (`evm:${chainRow.chainId}` as const) :
     makaluOnly                ? undefined :
     token.chain === 'Bitcoin' ? 'bitcoin' :
     token.chain === 'Solana'  ? 'solana'  :
     token.chain === 'Cosmos'  ? 'cosmos'  : undefined;
-  const canSend = !!sendNetwork;                  // only when we know the network
+  // For a Lithic row the one thing that decides whether Send shows is
+  // `canSendLithic` — the same check the Send screen runs, so the two can
+  // never disagree about whether it is possible.
+  const canSend = lithicTok
+    ? canSendLithic(lithicTok, LITHIC_SENDS_FLAG)
+    : !!sendNetwork;                              // only when we know the network
 
   /* Buy — same Transak hand-off the dashboard uses. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -310,11 +348,11 @@ export function TokenDetailModal({ sym, chainId, onClose }: {
   const lastTs = hist?.hasRealData ? hist.prices[hist.prices.length - 1][0] : null;
   const proxyNote = PROXY_FEEDS[token.sym];
 
-  if (sub === 'send')    return <SendModal onClose={() => setSub(null)} initialNetwork={sendNetwork} initialCoin={token.sym}/>;
+  if (sub === 'send')    return <SendModal onClose={() => setSub(null)} initialNetwork={sendNetwork} initialCoin={lithicTok ? lithicCoinId(lithicTok.symbol) : token.sym}/>;
   if (sub === 'receive') return <ReceiveModal onClose={() => setSub(null)} initialAsset={token.sym}/>;
 
   const body = (
-    <div className="token-detail-screen">
+    <div className="token-detail-screen" data-testid={lithicState ? 'native-asset' : undefined}>
       {/* Full-screen top bar with a back arrow (Trust Wallet / SafePal style) —
           replaces the old centered popup so the screen has room for all the
           price/chart/market/activity content. */}
@@ -348,6 +386,11 @@ export function TokenDetailModal({ sym, chainId, onClose }: {
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
               Price &amp; market data track {proxyNote}.
             </div>
+          )}
+          {/* The one thing this screen says about a Lithic asset that it
+              does not say about any other. */}
+          {token.lithic && (
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{LITHIC_ASSET_NOTE}</div>
           )}
 
           {/* Chart */}
@@ -450,6 +493,13 @@ export function TokenDetailModal({ sym, chainId, onClose }: {
               </div>
             </div>
           </div>
+          {/* Why it is unavailable — a gateway read that failed says so,
+              rather than leaving "balance unavailable" unexplained. */}
+          {lithicState && !lithicState.ok && (
+            <div style={{ fontSize: 12, color: 'var(--red, #f87171)', margin: '-8px 0 12px' }}>
+              Couldn’t read the balance: {lithicState.error}
+            </div>
+          )}
 
           {/* Token details */}
           <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 2 }}>Token details</div>
@@ -477,17 +527,15 @@ export function TokenDetailModal({ sym, chainId, onClose }: {
             /* A Lithic token has no ERC-20 contract: it is reached through the
                LithoVM gateway at its own target. Saying "Native coin" here was
                wrong — on Lithosphere only LITHO is native, the gas and
-               governance coin (client, 2026-12-05). */
-            <>
-              <DetailRow label="Native contract">
-                <span style={{ fontFamily: 'Geist Mono, monospace', fontSize: 12 }}>
-                  {token.nativeTarget.slice(0, 8)}…{token.nativeTarget.slice(-6)}
-                </span>
-              </DetailRow>
-              <DetailRow label="Read through">
-                <span style={{ fontFamily: 'Geist Mono, monospace', fontSize: 12 }}>Native gateway 0x…f000</span>
-              </DetailRow>
-            </>
+               governance coin (client, 2026-12-05). The gateway it is read
+               through is an implementation detail and no longer a row: the
+               screen says the same things about LAX as about any other
+               asset, plus the one line under the price. */
+            <DetailRow label="Contract address">
+              <span style={{ fontFamily: 'Geist Mono, monospace', fontSize: 12 }}>
+                {token.nativeTarget.slice(0, 8)}…{token.nativeTarget.slice(-6)}
+              </span>
+            </DetailRow>
           ) : (
             <DetailRow label="Contract address">{canon ? 'Native coin' : '—'}</DetailRow>
           )}

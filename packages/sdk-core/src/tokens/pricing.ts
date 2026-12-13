@@ -133,7 +133,16 @@ const igniteOwned = new Set<string>(IGNITE_PRICED_SYMBOLS);
  */
 async function ignitePrices(): Promise<IgnitePrices> {
   try {
-    const prices = await fetchIgniteUsdPrices(igniteApiBase ? { apiBase: igniteApiBase } : {});
+    // `rescue` names the symbols worth opening a resting book for when a
+    // market went 24h without a fill and so vanished from the tickers —
+    // the wallet's own Ignite-priced assets, plus whatever a previous
+    // fetch saw listed. Without it, one quiet day blanks most of the
+    // wallet: it took LAX (and the eight tokens quoted against it) on
+    // 2026-12-13, and LITHO an hour later.
+    const prices = await fetchIgniteUsdPrices({
+      ...(igniteApiBase ? { apiBase: igniteApiBase } : {}),
+      rescue: [...igniteOwned],
+    });
     if (Object.keys(prices).length > 0) {
       lastIgnite = { at: Date.now(), prices };
       for (const sym of Object.keys(prices)) igniteOwned.add(sym);

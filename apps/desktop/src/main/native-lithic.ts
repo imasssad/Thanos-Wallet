@@ -552,6 +552,19 @@ export async function probeLithicToken(
   }
 }
 
+/**
+ * The one thing a Lithic asset's detail screen says that an ordinary
+ * token's does not.
+ *
+ * It opens the same screen as every other asset — same price, same chart,
+ * same rows — because it is the same asset as LAX anywhere else. All that
+ * needs adding is what kind of token it is, in one line. Earlier wording
+ * claimed this was "not the EVM LAX the price feeds track — that is a
+ * different asset"; it is the same asset, and the price now comes through
+ * the ordinary path, so that paragraph is gone.
+ */
+export const LITHIC_ASSET_NOTE = 'A native Lithic/LithoVM token on Lithosphere.';
+
 /** How a Lithic token's network reads in a list row: "Lithosphere native",
  *  "Makalu native". The row's own suffix ("· view only", "· balance
  *  unavailable") is the client's, since it depends on what it managed to read. */
