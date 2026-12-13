@@ -39,7 +39,6 @@ import { displayAddress, toLithoForm } from '../lib/address';
 import { bitcoinExplorerUrl } from '../lib/bitcoin';
 import { BookUser, Plus, Trash2, ArrowUpRight, Zap } from 'lucide-react';
 import { TokenDetailModal } from './TokenDetailModal';
-import { NativeAssetModal } from './NativeAssetModal';
 import { useLithicTokens } from '../lib/native-lax';
 import { getHiddenNetworks, toggleNetworkVisibility, ALL_NETWORKS } from '../lib/asset-visibility';
 import * as customAssets from '../lib/custom-assets';
@@ -362,7 +361,9 @@ export function PortfolioView() {
       name: `${row.token.name} · ${row.label}`,
       chainId: row.token.chainId as number | undefined,
       balNum: row.ok ? Number(row.read.balanceFormatted) : 0,
-      priceUsd: null, color: '#a3e635',
+      // Lithic LAX is the same asset as LAX anywhere else, so it takes the
+      // same price — one symbol, one number, whichever screen shows it.
+      priceUsd: prices?.[row.token.symbol] ?? null, color: '#a3e635',
       balText: row.ok ? row.text : '—',
       readOnly: !canSendLithic(row.token, LITHIC_SENDS_FLAG),
       lithic: true,
@@ -405,7 +406,14 @@ export function PortfolioView() {
   return (
     <div className="main-area" style={{ width: '100%' }}>
       {detail && <TokenDetailModal sym={detail.sym} chainId={detail.chainId} onClose={() => setDetail(null)}/>}
-      {nativeDetail !== null && <NativeAssetModal state={lithicTokens.find(r => r.token.chainId === nativeDetail) ?? null} onClose={() => setNativeDetail(null)}/>}
+      {/* A Lithic row opens the same detail screen as every other asset —
+          it is the same asset as LAX anywhere else — with `lithicState`
+          supplying the gateway-read balance and the one line naming what
+          kind of token it is. */}
+      {nativeDetail !== null && (() => {
+        const row = lithicTokens.find(r => r.token.chainId === nativeDetail) ?? null;
+        return <TokenDetailModal sym={row?.token.symbol ?? 'LAX'} lithicState={row} onClose={() => setNativeDetail(null)}/>;
+      })()}
       <div className="page-wrap">
         <div className="page-header">
           <h1 className="page-title">Assets</h1>

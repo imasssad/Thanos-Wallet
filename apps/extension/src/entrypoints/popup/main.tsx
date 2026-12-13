@@ -36,7 +36,7 @@ import {
   usePortfolio, PortfolioContext, usePortfolioCtx, formatUsd, type DisplayTx,
 } from './portfolio';
 import { WalletSeedContext, useWalletSeed, resolveRecipient, sendAsset } from './send';
-import { byLargestAmount, describeQuoteFailure, describePartialFailure } from '@thanos/sdk-core';
+import { byLargestAmount, describeQuoteFailure, describePartialFailure, LITHIC_ASSET_NOTE } from '@thanos/sdk-core';
 import { refreshSwapProviders } from '../../lib/swap-providers';
 import { TokenAvatar } from './TokenAvatar';
 import { CoinSelect } from './CoinSelect';
@@ -3944,16 +3944,32 @@ function tdPrice(nUsd: number): string {
   return withCurrencyAffix(n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 }
 
-function TokenDetailModal({ sym, chainId, onClose, onSend, onReceive }: {
-  sym: string; chainId?: number; onClose: () => void; onSend: () => void; onReceive: () => void;
+/** One asset's detail screen, for every asset the wallet shows.
+ *
+ *  A Lithic token (LAX on Lithosphere) opens this same screen rather than a
+ *  layout of its own: it is the same asset as LAX anywhere else, so it gets
+ *  the same price, the same chart and the same rows, and the only thing
+ *  said about it that is not said about ETH is the one line naming what it
+ *  is. Pass `nativeTarget` to open it on a Lithic row. */
+function TokenDetailModal({ sym, chainId, nativeTarget, onClose, onSend, onReceive }: {
+  sym: string; chainId?: number; nativeTarget?: string;
+  onClose: () => void; onSend: () => void; onReceive: () => void;
 }) {
   const { coins, activity } = usePortfolioCtx();
-  // Prefer an exact (symbol + chain) match — the same symbol (LITHO, ETH,
-  // USDC…) exists on several chains. Native Lithic rows have their own
-  // view-only detail (NativeAssetModal), never this one.
-  const coin = chainId != null
-    ? coins.find(c => !c.nativeTarget && c.sym.toLowerCase() === sym.toLowerCase() && c.chainId === chainId)
-    : coins.find(c => !c.nativeTarget && c.sym.toLowerCase() === sym.toLowerCase());
+  // A Lithic row is found by its native target, never by symbol: a
+  // user-added ERC-20 also called "LAX" must not resolve to it. Otherwise
+  // prefer an exact (symbol + chain) match — the same symbol (LITHO, ETH,
+  // USDC…) exists on several chains.
+  const coin = nativeTarget != null
+    ? coins.find(c => c.nativeTarget === nativeTarget)
+    : chainId != null
+      ? coins.find(c => !c.nativeTarget && c.sym.toLowerCase() === sym.toLowerCase() && c.chainId === chainId)
+      : coins.find(c => !c.nativeTarget && c.sym.toLowerCase() === sym.toLowerCase());
+  const lithic = nativeTarget != null;
+  // Send shows when the portfolio says the asset can be sent, so this
+  // screen and the Send screen can never disagree about whether it is
+  // possible. Non-Lithic rows are always sendable from here, as before.
+  const canSend = !lithic || (!!coin && !coin.readOnly && !coin.readError);
   const price = coin?.priceUsd ?? 0;
   const network = coin?.sym === 'BTC' ? 'Bitcoin' : coin?.sym === 'SOL' ? 'Solana' : coin?.sym === 'ATOM' ? 'Cosmos Hub'
     : coin?.chainId === 9005 ? 'Lithosphere'
@@ -3987,9 +4003,10 @@ function TokenDetailModal({ sym, chainId, onClose, onSend, onReceive }: {
   );
   return (
     <Modal title={`${coin?.name ?? sym} (${sym})`} onClose={onClose}>
-      <div className="modal-body">
+      <div className="modal-body" data-testid={lithic ? 'native-asset' : undefined}>
         <div style={{ fontSize: 28, fontWeight: 800, fontFamily: 'Geist Mono, monospace' }}>{price > 0 ? tdPrice(price) : '—'}</div>
         {proxy && <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>Price &amp; market data track {proxy}.</div>}
+        {lithic && <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>{LITHIC_ASSET_NOTE}</div>}
         <div style={{ margin: '12px 0', minHeight: H }}>
           {histLoading && <div style={{ height: H, borderRadius: 10, background: 'var(--bg-elevated)' }}/>}
           {!histLoading && line && (
@@ -4014,16 +4031,25 @@ function TokenDetailModal({ sym, chainId, onClose, onSend, onReceive }: {
           ))}
         </div>
         <div style={{ display: 'flex', gap: 6, marginBottom: 14 }}>
-          <button className="btn-primary" style={{ flex: 1 }} onClick={onSend}>Send</button>
+          {canSend && <button className="btn-primary" style={{ flex: 1 }} onClick={onSend}>Send</button>}
           <button className="btn-outline" style={{ flex: 1 }} onClick={onReceive}>Receive</button>
         </div>
         <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 2 }}>Your balance</div>
-        <Row label={coin?.name ?? sym}><span style={{ fontFamily: 'Geist Mono, monospace' }}>{coin?.balanceText ?? '0'} {sym}</span></Row>
+        <Row label={coin?.name ?? sym}>
+          <span style={{ fontFamily: 'Geist Mono, monospace' }}>
+            {coin?.readError ? 'Unavailable' : `${coin?.balanceText ?? '0'} ${sym}`}
+          </span>
+        </Row>
+        {coin?.readError && (
+          <div style={{ fontSize: 13, color: '#f87171', marginTop: 4 }}>Couldn’t read the balance: {coin.readError}</div>
+        )}
         <div style={{ fontSize: 16, fontWeight: 800, margin: '14px 0 2px' }}>Token details</div>
         <Row label="Network">{network}</Row>
         {coin?.tokenAddress
           ? <Row label="Contract"><HiAddr value={coin.tokenAddress} head={6} tail={6}/></Row>
-          : <Row label="Contract">{coin?.native ? 'Native' : '—'}</Row>}
+          : lithic && nativeTarget
+            ? <Row label="Contract"><HiAddr value={nativeTarget} head={6} tail={6}/></Row>
+            : <Row label="Contract">{coin?.native ? 'Native' : '—'}</Row>}
         <Row label="Decimals">{coin?.decimals ?? 18}</Row>
         <div style={{ fontSize: 16, fontWeight: 800, margin: '14px 0 2px' }}>Market details</div>
         {proxy && <div style={{ fontSize: 13, color: 'var(--text-muted)', margin: '2px 0' }}>Figures are for {proxy}.</div>}
@@ -4040,55 +4066,6 @@ function TokenDetailModal({ sym, chainId, onClose, onSend, onReceive }: {
         ))}
       </div>
       {txDetail && <TxDetailModal tx={txDetail} onClose={() => setTxDetail(null)} />}
-    </Modal>
-  );
-}
-
-/** A Lithic asset's detail (LAX on LITHO mainnet) — read through the gateway.
- *  No price chart: the LAX market data belongs to the older EVM token, a
- *  different asset. Send shows when the portfolio says the asset can be sent
- *  (`readOnly` is `!canSendLithic`), so this screen and the Send screen can
- *  never disagree about whether it is possible. */
-function NativeAssetModal({ nativeTarget, onClose, onSend, onReceive }: {
-  nativeTarget: string;
-  onClose: () => void;
-  onSend: (nativeTarget: string) => void;
-  onReceive: (sym: string) => void;
-}) {
-  const { coins } = usePortfolioCtx();
-  const coin = coins.find(c => c.nativeTarget === nativeTarget);
-  const canSend = !!coin && !coin.readOnly && !coin.readError;
-  const Row = ({ label, children }: { label: string; children: React.ReactNode }) => (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--border-subtle)', fontSize: 15 }}>
-      <span style={{ color: 'var(--text-muted)' }}>{label}</span>
-      <span style={{ fontWeight: 600 }}>{children}</span>
-    </div>
-  );
-  return (
-    <Modal title={`${coin?.name ?? 'Lithosphere Algorithmic'} (${coin?.sym ?? 'LAX'})`} onClose={onClose}>
-      <div className="modal-body" data-testid="native-asset">
-        <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 2 }}>Your balance</div>
-        <div style={{ fontSize: 24, fontWeight: 800, fontFamily: 'Geist Mono, monospace' }}>
-          {coin && !coin.readError ? `${coin.balanceText} ${coin.sym}` : 'Unavailable'}
-        </div>
-        {coin?.readError && <div style={{ fontSize: 14, color: '#f87171', marginTop: 4 }}>Couldn’t read the balance: {coin.readError}</div>}
-        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-          {canSend && (
-            <button className="btn-primary" style={{ flex: 1 }} onClick={() => onSend(nativeTarget)}>Send</button>
-          )}
-          <button className="btn-outline" style={{ flex: 1 }} onClick={() => onReceive(coin?.sym ?? 'LAX')}>Receive</button>
-        </div>
-        <div style={{ fontSize: 14, color: 'var(--text-muted)', margin: '10px 0 14px', lineHeight: 1.5 }}>
-          A Lithic token: it lives behind the native gateway rather than at an ERC-20 address, so it is
-          read here rather than through the ordinary token path. This is not the EVM LAX the price feeds
-          track — that is a different asset.
-        </div>
-        <Row label="Network">{coin?.nativeLabel ?? '—'}</Row>
-        <Row label="Native contract"><HiAddr value={nativeTarget} head={6} tail={6}/></Row>
-        <Row label="Read through">Native gateway 0x…f000</Row>
-        <Row label="Decimals">{coin?.decimals ?? 18}</Row>
-        {coin?.blockHeight && <Row label="Read at block">{Number(coin.blockHeight).toLocaleString('en-US')}</Row>}
-      </div>
     </Modal>
   );
 }
@@ -6809,12 +6786,17 @@ function App() {
           />
         </div>
       )}
+      {/* A Lithic row opens the same detail screen as every other asset —
+          it is the same asset as LAX anywhere else — with `nativeTarget`
+          telling it which row to show and adding the one line that names
+          what kind of token it is. */}
       {detailNative && (
-        <NativeAssetModal
+        <TokenDetailModal
+          sym="LAX"
           nativeTarget={detailNative}
           onClose={() => setDetailNative(undefined)}
-          onSend={(target) => { setSeedNativeTarget(target); setDetailNative(undefined); setModal('send'); }}
-          onReceive={(sym) => { setSeedSym(sym); setDetailNative(undefined); setModal('receive'); }}
+          onSend={() => { setSeedNativeTarget(detailNative); setDetailNative(undefined); setModal('send'); }}
+          onReceive={() => { setSeedSym('LAX'); setDetailNative(undefined); setModal('receive'); }}
         />
       )}
       {detailSym && (

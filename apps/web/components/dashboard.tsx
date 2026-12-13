@@ -20,7 +20,6 @@ import { formatFiat, convertFromUsd, withCurrencyAffix } from '@thanos/sdk-core'
 import { useDisplayCurrency } from '../lib/use-fx';
 import { LithoSym } from './ui/LithoSym';
 import { TokenDetailModal } from './TokenDetailModal';
-import { NativeAssetModal } from './NativeAssetModal';
 import { useLithicTokens } from '../lib/native-lax';
 import { Select } from './ui/Select';
 import { TokenIcon } from './TokenIcon';
@@ -589,16 +588,20 @@ export function Dashboard() {
       };
     });
 
-    /* Lithic tokens — LAX on Lithosphere mainnet. Unpriced: this is not the EVM
-       LAX the price feeds track. A failed read shows as unavailable rather
-       than as a zero balance. */
-    const nativeRows = lithicTokens.map((row) => ({
+    /* Lithic tokens — LAX on Lithosphere mainnet. Priced like LAX anywhere
+       else: it is the same asset, so one symbol means one number whichever
+       screen shows it. A failed read shows as unavailable rather than as a
+       zero balance. */
+    const nativeRows = lithicTokens.map((row) => {
+      const price = prices?.[row.token.symbol] ?? null;
+      const balNum = row.ok ? Number(row.read.balanceFormatted) : 0;
+      return {
       sym:    row.token.symbol,
       name:   `${row.token.name} · ${row.label}`,
       bal:    row.ok ? row.text : '—',
-      balNum: row.ok ? Number(row.read.balanceFormatted) : 0,
-      usdNum: 0,
-      priceKnown: false,
+      balNum,
+      usdNum: price === null ? 0 : balNum * price,
+      priceKnown: price !== null,
       chg:    0,
       color:  '#a3e635',
       chainId: row.token.chainId as number | undefined,
@@ -613,7 +616,8 @@ export function Dashboard() {
       lithic: true,
       readOnly: !canSendLithic(row.token, LITHIC_SENDS_FLAG),
       readError: row.ok ? undefined : row.error,
-    }));
+      };
+    });
 
     const combined = [...evmRows, ...evmTokenRows, ...extraRows, ...nativeRows];
     const total = combined.reduce((s, c) => s + c.usdNum, 0) || 1;
@@ -791,7 +795,14 @@ export function Dashboard() {
       {modal === 'swap'    && <SwapModal    fullScreen={swapFull} onClose={() => { setModal(null); setSwapFull(false); }}/>}
       {modal === 'laxcard' && <LaxCardModal onClose={() => setModal(null)}/>}
       {detail && <TokenDetailModal sym={detail.sym} chainId={detail.chainId} onClose={() => setDetail(null)}/>}
-      {nativeDetail !== null && <NativeAssetModal state={lithicTokens.find(r => r.token.chainId === nativeDetail) ?? null} onClose={() => setNativeDetail(null)}/>}
+      {/* A Lithic row opens the same detail screen as every other asset —
+          it is the same asset as LAX anywhere else — with `lithicState`
+          supplying the gateway-read balance and the one line naming what
+          kind of token it is. */}
+      {nativeDetail !== null && (() => {
+        const row = lithicTokens.find(r => r.token.chainId === nativeDetail) ?? null;
+        return <TokenDetailModal sym={row?.token.symbol ?? 'LAX'} lithicState={row} onClose={() => setNativeDetail(null)}/>;
+      })()}
 
       <div style={{
         maxWidth: 760, margin: '0 auto',

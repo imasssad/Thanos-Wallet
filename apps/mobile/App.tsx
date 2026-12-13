@@ -110,6 +110,7 @@ import {
   readProtectedKey,
   type BiometricKind,
 } from './lib/biometric';
+import { LITHIC_ASSET_NOTE } from './lib/native-lithic';
 import { makeAddressQrSvg, parseScannedAddress } from './lib/qr';
 import { useScreenProtect } from './lib/screen-protect';
 import { initSentry, captureException } from './lib/sentry';
@@ -968,7 +969,7 @@ function usePortfolio(address: string, seed?: string[]): PortfolioState {
         // first and paints before the deferred native chains below. Each read
         // is guarded on its own: a network that fails keeps its last-known
         // balance (never blanked to $0), and failed prices just price at $0.
-        const [evm, prices, nativeLax] = await Promise.all([
+        const [evm, prices, nativeLaxRaw] = await Promise.all([
           (async () => {
             const m = await import('./lib/evm-external');
             const [natives, tokens] = await Promise.all([
@@ -982,6 +983,15 @@ function usePortfolio(address: string, seed?: string[]): PortfolioState {
           readLithicAssets(address).catch(() => [] as DisplayAsset[]),
         ]);
         if (cancelled) return;
+
+        // Lithic LAX is the same asset as LAX anywhere else, so it takes the
+        // same price — one symbol, one number, whichever screen shows it.
+        // Applied here rather than inside the read so the gateway call can
+        // start in parallel with the price fetch.
+        const nativeLax = nativeLaxRaw.map((a) => {
+          const priceUsd = prices[a.sym] ?? 0;
+          return { ...a, priceUsd, usdValue: a.balance * priceUsd };
+        });
 
         const nativesRead = evm ? evm.natives.filter((n) => n.balance != null).length : 0;
         if (evm) {
@@ -9084,76 +9094,16 @@ function tdChartSvg(prices: Array<[number, number]>, w: number, h: number, strok
  *  Send shows when the portfolio says the asset can be sent (`readOnly` is
  *  `!canSendLithic`), so this screen and the Send screen can never disagree
  *  about whether it is possible. */
-function NativeAssetScreen({ nativeTarget, goBack, onSend, onReceive }: {
-  nativeTarget: string;
-  goBack: () => void;
-  onSend: (nativeTarget: string) => void;
-  onReceive: (sym: string, chainId?: number) => void;
-}) {
-  const C = useColors();
-  const addr = useWalletAddr();
-  const seed = useWalletSeed();
-  const { assets } = usePortfolio(addr, seed);
-  // This screen's own usePortfolio paints the saved snapshot, then refreshes —
-  // no row yet means still loading, not a failed read.
-  const coin = assets.find(a => a.nativeTarget === nativeTarget);
-  const sym = coin?.sym ?? 'LAX';
-  const Row = ({ label, children }: { label: string; children: React.ReactNode }) => (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.borderSubtle }}>
-      <Text style={{ color: C.textMuted, fontSize: 13 }}>{label}</Text>
-      <Text style={{ color: C.textPrimary, fontWeight: '600', fontSize: 13 }}>{children}</Text>
-    </View>
-  );
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: C.bgCard }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', padding: 12, borderBottomWidth: 1, borderBottomColor: C.borderSubtle }}>
-        <Pressable onPress={goBack} style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: C.textPrimary, fontSize: 22 }}>‹</Text>
-        </Pressable>
-        <Avatar symbol={sym} color={coin?.color ?? '#52525b'} size={26} chainId={coin?.chainId} native={false}/>
-        <Text style={{ color: C.textPrimary, fontWeight: '700', fontSize: 15, marginLeft: 8 }}>{coin?.name ?? 'Lithosphere Algorithmic'} ({sym})</Text>
-      </View>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }}>
-        <Text style={{ color: C.textPrimary, fontSize: 15, fontWeight: '800', marginBottom: 4 }}>Your balance</Text>
-        <Text style={{ color: C.textPrimary, fontSize: 28, fontWeight: '800', fontFamily: MONO }}>
-          {!coin ? '…' : coin.readError ? 'Unavailable' : `${coin.balanceText} ${sym}`}
-        </Text>
-        {coin?.readError && <Text style={{ color: C.red, fontSize: 12, marginTop: 4 }}>Couldn’t read the balance: {coin.readError}</Text>}
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
-          {coin && !coin.readOnly && !coin.readError && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => onSend(nativeTarget)}
-              style={{ flex: 1, paddingVertical: 11, borderRadius: 10, alignItems: 'center', backgroundColor: C.blue }}
-            >
-              <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>Send</Text>
-            </Pressable>
-          )}
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => onReceive(sym, coin?.chainId)}
-            style={{ flex: 1, paddingVertical: 11, borderRadius: 10, alignItems: 'center', borderWidth: 1, borderColor: C.borderDefault }}
-          >
-            <Text style={{ color: C.textPrimary, fontWeight: '700', fontSize: 14 }}>Receive</Text>
-          </Pressable>
-        </View>
-        <Text style={{ color: C.textMuted, fontSize: 12, lineHeight: 18, marginTop: 10, marginBottom: 16 }}>
-          A Lithic token: it lives behind the native gateway rather than at an ERC-20 address, so it is
-          read here rather than through the ordinary token path. This is not the EVM LAX the price feeds
-          track — that is a different asset.
-        </Text>
-        <Row label="Network">{coin?.nativeLabel ?? '—'}</Row>
-        <Row label="Native contract">{`${nativeTarget.slice(0, 8)}…${nativeTarget.slice(-6)}`}</Row>
-        <Row label="Read through">Native gateway 0x…f000</Row>
-        <Row label="Decimals">{coin?.decimals ?? 18}</Row>
-        {coin?.blockHeight && <Row label="Read at block">{Number(coin.blockHeight).toLocaleString('en-US')}</Row>}
-      </ScrollView>
-    </SafeAreaView>
-  );
-}
-
-function TokenDetailScreen({ sym, chainId, goBack, onSend, onReceive, onSwap }: {
-  sym: string; chainId?: number; goBack: () => void; onSend: () => void; onReceive: (chainId?: number) => void; onSwap: () => void;
+/** One asset's detail screen, for every asset the wallet shows.
+ *
+ *  A Lithic token (LAX on Lithosphere) opens this same screen rather than a
+ *  layout of its own: it is the same asset as LAX anywhere else, so it gets
+ *  the same price, the same chart and the same rows, and the only thing
+ *  said about it that is not said about ETH is the one line naming what it
+ *  is. Pass `nativeTarget` to open it on a Lithic row. */
+function TokenDetailScreen({ sym, chainId, nativeTarget, goBack, onSend, onReceive, onSwap }: {
+  sym: string; chainId?: number; nativeTarget?: string;
+  goBack: () => void; onSend: () => void; onReceive: (chainId?: number) => void; onSwap: () => void;
 }) {
   const C = useColors();
   const addr = useWalletAddr();
@@ -9166,10 +9116,18 @@ function TokenDetailScreen({ sym, chainId, goBack, onSend, onReceive, onSwap }: 
   // regardless of which row the user actually tapped. Falls back to a
   // symbol-only match for callers that don't know the chain (e.g. Market,
   // which browses prices rather than holdings).
-  // Native Lithic rows have their own view-only screen (NativeAssetScreen).
-  const coin = chainId != null
-    ? assets.find(a => !a.nativeTarget && a.sym.toLowerCase() === sym.toLowerCase() && a.chainId === chainId)
-    : assets.find(a => !a.nativeTarget && a.sym.toLowerCase() === sym.toLowerCase());
+  // A Lithic row is found by its native target, never by symbol: a
+  // user-added ERC-20 also called "LAX" must not resolve to it.
+  const coin = nativeTarget != null
+    ? assets.find(a => a.nativeTarget === nativeTarget)
+    : chainId != null
+      ? assets.find(a => !a.nativeTarget && a.sym.toLowerCase() === sym.toLowerCase() && a.chainId === chainId)
+      : assets.find(a => !a.nativeTarget && a.sym.toLowerCase() === sym.toLowerCase());
+  const lithic = nativeTarget != null;
+  // Send shows when the portfolio says the asset can be sent, so this
+  // screen and the Send screen can never disagree about whether it is
+  // possible. Non-Lithic rows are always sendable from here, as before.
+  const canSendHere = !lithic || (!!coin && !coin.readOnly && !coin.readError);
   const price = coin?.priceUsd ?? 0;
   // Gates the Swap action: off while SWAP_LIVE is (swaps quoted on the Makalu
   // testnet only); when it opens, for Lithosphere Mainnet tokens.
@@ -9234,6 +9192,9 @@ function TokenDetailScreen({ sym, chainId, goBack, onSend, onReceive, onSwap }: 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }}>
         <Text style={{ color: C.textPrimary, fontSize: 30, fontWeight: '800', fontFamily: MONO }}>{price > 0 ? formatUsd(price) : '—'}</Text>
         {proxy && <Text style={{ color: C.textMuted, fontSize: 11, marginTop: 2 }}>Price &amp; market data track {proxy}.</Text>}
+        {/* The one thing this screen says about a Lithic asset that it does
+            not say about any other. */}
+        {lithic && <Text style={{ color: C.textMuted, fontSize: 11, marginTop: 2 }}>{LITHIC_ASSET_NOTE}</Text>}
 
         <View style={{ marginVertical: 14, minHeight: H }}>
           {histLoading && <View style={{ height: H, borderRadius: 12, backgroundColor: C.bgElevated }}/>}
@@ -9259,9 +9220,11 @@ function TokenDetailScreen({ sym, chainId, goBack, onSend, onReceive, onSwap }: 
           <Pressable onPress={() => Alert.alert('Buy', 'Card on-ramp (Transak) is coming soon. For now, receive into this wallet or get testnet LITHO from the faucet.')} style={{ flex: 1, paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: C.borderSubtle, alignItems: 'center' }}>
             <Text style={{ color: C.textPrimary, fontWeight: '700' }}>Buy</Text>
           </Pressable>
-          <Pressable onPress={onSend} style={{ flex: 1, paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: C.borderSubtle, alignItems: 'center' }}>
-            <Text style={{ color: C.textPrimary, fontWeight: '700' }}>Send</Text>
-          </Pressable>
+          {canSendHere && (
+            <Pressable onPress={onSend} style={{ flex: 1, paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: C.borderSubtle, alignItems: 'center' }}>
+              <Text style={{ color: C.textPrimary, fontWeight: '700' }}>Send</Text>
+            </Pressable>
+          )}
           <Pressable onPress={() => onReceive(coin?.chainId)} style={{ flex: 1, paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: C.borderSubtle, alignItems: 'center' }}>
             <Text style={{ color: C.textPrimary, fontWeight: '700' }}>Receive</Text>
           </Pressable>
@@ -9277,10 +9240,15 @@ function TokenDetailScreen({ sym, chainId, goBack, onSend, onReceive, onSwap }: 
           <Avatar symbol={sym} color={coin?.color ?? '#52525b'} size={34} chainId={coin?.chainId} native={coin?.native}/>
           <Text style={{ color: C.textPrimary, fontWeight: '700', fontSize: 14, marginLeft: 10, flex: 1 }}>{coin?.name ?? sym}</Text>
           <View style={{ alignItems: 'flex-end' }}>
-            <Text style={{ color: C.textPrimary, fontWeight: '700', fontSize: 14 }}>{coin ? formatUsd(coin.usdValue) : '—'}</Text>
-            <Text style={{ color: C.textMuted, fontSize: 11, fontFamily: MONO }}>{coin?.balanceText ?? '0'} {sym}</Text>
+            <Text style={{ color: C.textPrimary, fontWeight: '700', fontSize: 14 }}>{coin && !coin.readError ? formatUsd(coin.usdValue) : '—'}</Text>
+            <Text style={{ color: C.textMuted, fontSize: 11, fontFamily: MONO }}>
+              {coin?.readError ? 'balance unavailable' : `${coin?.balanceText ?? '0'} ${sym}`}
+            </Text>
           </View>
         </View>
+        {coin?.readError && (
+          <Text style={{ color: C.red, fontSize: 12, marginBottom: 8 }}>Couldn’t read the balance: {coin.readError}</Text>
+        )}
 
         <Text style={{ color: C.textPrimary, fontSize: 15, fontWeight: '800', marginTop: 10, marginBottom: 2 }}>Token details</Text>
         <Row label="Network">{network}</Row>
@@ -9295,6 +9263,13 @@ function TokenDetailScreen({ sym, chainId, goBack, onSend, onReceive, onSwap }: 
               <HiAddr value={coin.tokenAddress} head={6} tail={6} style={{ fontSize: 12 }}/>
             </Pressable>
           </View>
+        ) : lithic && nativeTarget ? (
+          /* A Lithic token has no ERC-20 contract: it is reached through the
+             LithoVM gateway at its own target. The gateway itself is an
+             implementation detail and no longer a row of its own — this
+             screen says the same things about LAX as about any other asset,
+             plus the one line under the price. */
+          <Row label="Contract">{`${nativeTarget.slice(0, 8)}…${nativeTarget.slice(-6)}`}</Row>
         ) : <Row label="Contract">{coin?.native ? 'Native coin' : '—'}</Row>}
         <Row label="Decimals">{coin?.decimals ?? 18}</Row>
         {copied && <Text style={{ color: C.textMuted, fontSize: 10, marginTop: 4 }}>Address shared.</Text>}
@@ -12433,11 +12408,17 @@ function App() {
             {/* Native Lithic asset — view-only screen, same full-screen Modal. */}
             <Modal visible={!!detailNative} animationType="slide" onRequestClose={() => setDetailNative(undefined)} presentationStyle="fullScreen">
               {detailNative && (
-                <NativeAssetScreen
+                /* A Lithic row opens the same detail screen as every other
+                   asset — it is the same asset as LAX anywhere else — with
+                   `nativeTarget` telling it which row to show and adding the
+                   one line naming what kind of token it is. */
+                <TokenDetailScreen
+                  sym="LAX"
                   nativeTarget={detailNative}
                   goBack={() => setDetailNative(undefined)}
-                  onSend={(target) => { setSeedNativeTarget(target); setDetailNative(undefined); setScreen('send'); }}
-                  onReceive={(sym, chainId) => { setSeedSym(sym); setSeedChainId(chainId ?? null); setDetailNative(undefined); setScreen('receive'); }}
+                  onSend={() => { setSeedNativeTarget(detailNative); setDetailNative(undefined); setScreen('send'); }}
+                  onReceive={(chainId) => { setSeedSym('LAX'); setSeedChainId(chainId ?? null); setDetailNative(undefined); setScreen('receive'); }}
+                  onSwap={() => { setDetailNative(undefined); setScreen('swap'); }}
                 />
               )}
             </Modal>

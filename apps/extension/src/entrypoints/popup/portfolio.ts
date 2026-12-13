@@ -207,22 +207,29 @@ function lithicRpcUrl(token: LithicToken): string | null {
  *  never come back from the ordinary token-balance path; it is read through
  *  the gateway here. A failed read keeps the row with its error rather than
  *  showing a zero, which would read as "you hold nothing". */
-async function readLithicCoins(address: string): Promise<DisplayCoin[]> {
+async function readLithicCoins(
+  address: string, prices: Record<string, number>,
+): Promise<DisplayCoin[]> {
   const tokens: LithicToken[] = [MAINNET_LAX].filter((t) => !!lithicRpcUrl(t));
   const reads = await Promise.allSettled(tokens.map(async (token) => {
     const rpcUrl = lithicRpcUrl(token)!;
+    // Lithic LAX is the same asset as LAX anywhere else, so it takes the
+    // same price — one symbol, one number, whichever screen shows it.
+    const priceUsd = prices[token.symbol] ?? 0;
     const blank: DisplayCoin = {
       sym: token.symbol, name: token.name, chainId: token.chainId,
       balance: 0, balanceText: '—', decimals: token.decimals,
-      priceUsd: 0, usdValue: 0, color: coinColor(token.symbol), native: false,
+      priceUsd, usdValue: 0, color: coinColor(token.symbol), native: false,
       nativeTarget: token.nativeTarget, readOnly: !canSendLithic(token, LITHIC_SENDS_FLAG),
       nativeLabel: lithicNetworkLabel(token),
     };
     try {
       const r = await readLithicBalance(address, token, { rpcUrl });
+      const balance = Number(r.balanceFormatted);
       return {
         ...blank,
-        balance: Number(r.balanceFormatted), balanceText: formatNativeAmount(r.balanceBaseUnits, r.decimals),
+        balance, balanceText: formatNativeAmount(r.balanceBaseUnits, r.decimals),
+        usdValue: balance * priceUsd,
         baseUnits: r.balanceBaseUnits, blockHeight: r.blockHeight,
       };
     } catch (e) {
@@ -276,7 +283,7 @@ export function usePortfolio(address: string, seed?: string[]): PortfolioState {
         if (cancelled) return;
 
         // Started now, awaited with the rest below.
-        const nativeLax = readLithicCoins(address);
+        const nativeLax = readLithicCoins(address, prices);
 
         // Cross-chain native positions — only when seed is unlocked.
         const xchain: DisplayCoin[] = [];
@@ -392,7 +399,8 @@ export function usePortfolio(address: string, seed?: string[]): PortfolioState {
         const lithicCoins = await nativeLax;
         if (cancelled) return;
         const totalUsd = xchain.reduce((s, x) => s + x.usdValue, 0)
-                       + evmExt.reduce((s, x) => s + x.usdValue, 0);
+                       + evmExt.reduce((s, x) => s + x.usdValue, 0)
+                       + lithicCoins.reduce((s, x) => s + x.usdValue, 0);
         const coins: DisplayCoin[] = [...xchain, ...evmExt, ...lithicCoins];
         // Lithosphere MAINNET (chainId 9005) always leads regardless of
         // amount — the Web4 home chain, client requirement 2026-08-27.

@@ -398,7 +398,14 @@ export function usePortfolio(address: string, seed?: string[]): PortfolioState {
 
         const lithicCoins = await nativeLax;
         if (cancelled) return;
-        xchain.push(...lithicCoins);
+        // Lithic LAX is the same asset as LAX anywhere else, so it takes
+        // the same price — one symbol, one number, whichever screen shows
+        // it. Applied here rather than inside the read so the gateway call
+        // can start before the price fetch has answered.
+        xchain.push(...lithicCoins.map((c) => {
+          const priceUsd = prices[c.sym] ?? 0;
+          return { ...c, priceUsd, usdValue: c.balance * priceUsd };
+        }));
 
         const totalUsd = xchain.reduce((s, x) => s + x.usdValue, 0);
         const coins: DisplayCoin[] = xchain.map(c => ({ ...c, pct: totalUsd > 0 ? Math.round((c.usdValue / totalUsd) * 100) : 0 }));

@@ -135,6 +135,12 @@ test.describe('Lithic LAX (LITHO mainnet)', () => {
     await expect(row).toBeVisible();
     await expect(row).not.toContainText('0 LAX');
     await row.click();
-    await expect(page.getByTestId('native-asset')).toContainText('Unavailable');
+    // The detail screen is the ordinary one now, so it reports a failed
+    // read in the ordinary screen's words. What matters is unchanged: it
+    // never prints a zero, which would read as "you hold nothing".
+    const detail = page.getByTestId('native-asset');
+    await expect(detail).toContainText('balance unavailable');
+    await expect(detail).toContainText('Couldn’t read the balance');
+    await expect(detail).not.toContainText('0 LAX');
   });
 });
