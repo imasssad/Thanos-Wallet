@@ -21,10 +21,19 @@
  *
  * Ignite named two replies that still arrive without CORS headers: the 429
  * its proxy sends on bursts of GET /v1/orders, and the brief 503 while the
- * API restarts. To this page both look like a dead network. On an allowed
- * origin, then, an unreadable reply means "wait and try again", and the
- * hooks below do that a bounded number of times instead of declaring the
- * browser shut out.
+ * API restarts (which until their next update can also surface as a 502).
+ * To this page all of those look like a dead network. On an allowed origin,
+ * then, an unreadable reply means "wait and try again", and the hooks below
+ * do that a bounded number of times instead of declaring the browser shut
+ * out. Once that update is live those replies carry their headers and
+ * Retry-After, and they are handled as `busy` with the venue's own wait
+ * rather than guessed at.
+ *
+ * The limit on GET /v1/orders is 5 requests per second per IP with a burst
+ * of 20, shared by everyone behind that IP (their note, 2026-12-11). This
+ * wallet reads it once after sign-in and once after each place or cancel,
+ * so it is far under — but that is why a failed read backs off rather than
+ * retrying immediately.
  *
  * The session token lives in memory only: it is a bearer for a custodial
  * account, and localStorage would leave it behind for the next person at
@@ -185,11 +194,14 @@ export function useIgniteReach(enabled: boolean): ReachState {
       .then(undefined, async (e: unknown) => {
         if (cancelled) return;
         const message = describeIgniteFailure(e);
-        if (e instanceof IgniteUnavailable && e.code === 'RATE_LIMITED') {
-          setState({ reach: 'down', markets: [], message, originAllowed });
-          // Back off for exactly as long as Ignite asked, then try once
-          // more. Capped so a silly Retry-After cannot park the screen.
-          const wait = Math.min(Math.max(e.retryAfterSeconds ?? 30, 1), 120);
+        /* A rate limit or a restart: both say "wait", and Ignite's own
+           Retry-After says how long — 1 second on the proxy's burst 429, 5
+           on a restart (their note, 2026-12-11). Reported as `busy` so the
+           screen says so rather than claiming trading is closed, then tried
+           again once. Capped so a silly Retry-After cannot park the screen. */
+        if (e instanceof IgniteUnavailable && (e.code === 'RATE_LIMITED' || e.code === 'RESTARTING')) {
+          setState({ reach: 'busy', markets: [], message, originAllowed });
+          const wait = Math.min(Math.max(e.retryAfterSeconds ?? 5, 1), 120);
           timer = setTimeout(() => { if (!cancelled) setAttempt(n => n + 1); }, wait * 1000);
           return;
         }

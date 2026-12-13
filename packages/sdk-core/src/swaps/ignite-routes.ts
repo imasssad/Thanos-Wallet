@@ -73,6 +73,10 @@ export function describeIgniteError(e: unknown, route?: IgniteRoute | null): str
         return e.retryAfterSeconds
           ? `Ignite is busy — try again in ${e.retryAfterSeconds}s.`
           : 'Ignite is busy — try again shortly.';
+      case 'RESTARTING':
+        return e.retryAfterSeconds
+          ? `Ignite is restarting — try again in ${e.retryAfterSeconds}s.`
+          : 'Ignite is restarting — try again shortly.';
       case 'NOT_FOUND':
         return route
           ? `Ignite has no ${route.side === 'buy' ? 'sellers' : 'buyers'} for ${route.from} → ${route.to} right now.`

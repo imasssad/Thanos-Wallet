@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { IgniteUnavailable } from '../swaps/ignite-market-data';
 import {
+  IGNITE_WITHDRAWAL_URL,
   IGNITE_WITHDRAWALS_UNSUPPORTED,
   depositAmountProblems,
   depositChainNote,
@@ -119,14 +120,33 @@ describe('what a user can be told to deposit', () => {
   /* The one that matters: Ignite's Lithosphere rail lists LAX as an ERC-20
      with no contract, and the LAX on that chain is not an ERC-20 at all.
      Inviting someone to "just send LAX" there is how funds get lost. */
-  it('refuses Lithosphere LAX, because no transfer can be built from that rail', () => {
+  /* Ignite asked for this in as many words (2026-12-11): "please wait for
+     our message rather than watching the address field, because the first
+     phase is for test accounts only". So the hold, not the missing address,
+     is what refuses this route — and it keeps refusing once the address
+     lands, which is the whole point. */
+  it('holds Lithosphere LAX shut, and keeps holding once a contract appears', () => {
     const answer = depositTargetFor(config, 'LAX', 9005);
     expect(answer.ok).toBe(false);
     if (answer.ok) return;
-    expect(answer.refusal.code).toBe('NO_TOKEN_ADDRESS');
-    expect(answer.refusal.reason).toMatch(/no contract address/);
-    // Ignite has since said what the null means: not open yet.
-    expect(answer.refusal.reason).toMatch(/yet/);
+    expect(answer.refusal.code).toBe('HELD');
+    expect(answer.refusal.reason).toMatch(/isn’t taking LAX deposits on Lithosphere yet/);
+
+    // The test-accounts phase, as Ignite will publish it: an address on the
+    // Lithosphere rail. A config-driven wallet would open the route here.
+    const opened = parseEscrowConfig({
+      rails: LIVE.rails.map(r => (r.chainId !== 9005 ? r : {
+        ...r,
+        assets: r.assets.map(a => (a.symbol !== 'LAX' ? a : { ...a, address: '0x29147bEbb1C49C3a54aA464137611FE708886df3' })),
+      })),
+    });
+    const after = depositTargetFor(opened, 'LAX', 9005);
+    expect(after.ok).toBe(false);
+    if (after.ok) return;
+    expect(after.refusal.code).toBe('HELD');
+
+    // Every other asset on that rail is unaffected by the hold.
+    expect(depositTargetFor(opened, 'LITHO', 9005).ok).toBe(true);
   });
 
   it('refuses a disabled rail and an asset that is not on it', () => {
@@ -191,8 +211,14 @@ describe('fetching', () => {
 
 describe('withdrawals', () => {
   it('says why the wallet cannot make one, rather than implying it is unfinished', () => {
-    expect(IGNITE_WITHDRAWALS_UNSUPPORTED).toMatch(/publishes no withdrawal endpoint/);
-    // The rails advertise withdrawals; that is not the same as an API.
+    /* Settled by Ignite (2026-12-11): no public endpoint, none planned,
+       because a withdrawal takes a 2FA code and a signature on their site.
+       So the sentence names the page to go to rather than implying the
+       wallet will catch up later. */
+    expect(IGNITE_WITHDRAWALS_UNSUPPORTED).toMatch(/2FA/);
+    expect(IGNITE_WITHDRAWALS_UNSUPPORTED).toContain(IGNITE_WITHDRAWAL_URL);
+    // The rails advertise withdrawals; per Ignite that means the network is
+    // open for withdrawals THERE, not that an API exists here.
     expect(railFor(config, 1)!.withdrawalsEnabled).toBe(true);
   });
 });
@@ -249,10 +275,10 @@ describe('which chain to deposit on', () => {
     expect(preferredDepositChain([], usable, 1)).toBeNull();
   });
 
-  it('says Lithosphere LAX is not open yet, rather than sending the user to ask', () => {
+  it('says Lithosphere LAX is opening in stages, rather than sending the user to ask', () => {
     const answer = depositTargetFor(config, 'LAX', 9005);
     if (answer.ok) throw new Error('expected a refusal');
-    expect(answer.refusal.reason).toMatch(/isn’t taking LAX deposits on lithosphere yet/);
+    expect(answer.refusal.reason).toMatch(/opening in stages/);
     expect(answer.refusal.reason).not.toMatch(/Ask Ignite/);
   });
 });

@@ -148,6 +148,15 @@ export interface IgniteMarket {
   readonly chainId: number | null;
   /** The only LAX contract this market will spend. */
   readonly laxTokenAddress: string | null;
+  /** Ignite's own 24h change, as a signed percent. Null where it has no
+   *  24h reference price (their note, 2026-12-11) — never 0 for "unknown".
+   *  This route is region-checked, so a blocked caller sees no change at
+   *  all; the public tickers route carries no change figure. */
+  readonly change24h: number | null;
+  /** A price for a market with no recent trade: the tickers route lists
+   *  only markets traded in the last 24 hours, and this covers the quiet
+   *  ones. Exact decimal string. */
+  readonly markPrice: string | null;
 }
 
 export interface IgniteBalance {
@@ -297,6 +306,8 @@ function parseMarket(value: unknown): IgniteMarket {
     maxOrderSize: quantityOrNull(o, 'maxOrderSize', 'Market'),
     chainId: intOrNull(o, 'chainId'),
     laxTokenAddress: textOrNull(o, 'laxTokenAddress'),
+    change24h: typeof o.change24h === 'number' && Number.isFinite(o.change24h) ? o.change24h : null,
+    markPrice: quantityOrNull(o, 'markPrice', 'Market'),
   };
 }
 
@@ -605,20 +616,30 @@ async function errorFor(response: Awaited<ReturnType<IgniteFetch>>): Promise<Err
     return new IgniteUnavailable('Ignite is not available in this location', 'RESTRICTED_JURISDICTION');
   }
   if (response.status === 429 || code === 'RATE_LIMITED') {
-    const retryAfter = Number(response.headers?.get('retry-after') ?? '');
-    return new IgniteUnavailable('Ignite is rate limiting us', 'RATE_LIMITED',
-      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined);
+    return new IgniteUnavailable('Ignite is rate limiting us', 'RATE_LIMITED', retryAfterSeconds(response.headers));
+  }
+  /* A restart. Ignite answers 503 with Retry-After: 5, and until the update
+     that adds its CORS headers lands it can also surface as a 502 (their
+     note, 2026-12-11). Both are "ask again in a moment", not "no", so they
+     carry the wait rather than becoming a flat refusal. 504 is the same
+     shape from any gateway in between.
+
+     Only when the body names no code of its own: a 503 carrying
+     OPERATIONAL_PAUSED is a deliberate pause, and reporting that as a
+     restart would promise the user it clears in five seconds. */
+  if (!code && (response.status === 502 || response.status === 503 || response.status === 504)) {
+    return new IgniteUnavailable('Ignite is restarting', 'RESTARTING',
+      retryAfterSeconds(response.headers) ?? 5);
   }
   // A status with no code in the body still has a meaning worth keeping:
-  // 503 is a pause, 403 a refusal, and neither should fall through to a
-  // bare "Ignite answered 503".
+  // 403 is a refusal and should not fall through to a bare "Ignite
+  // answered 403".
   const byStatus: Record<number, string> = {
     401: 'UNAUTHORIZED',
     403: 'FORBIDDEN',
     404: 'NOT_FOUND',
     409: 'CONFLICT',
     500: 'INTERNAL_ERROR',
-    503: 'SERVICE_UNAVAILABLE',
   };
   return new IgniteTradingError(
     detail || `Ignite answered ${response.status}`,
@@ -626,6 +647,25 @@ async function errorFor(response: Awaited<ReturnType<IgniteFetch>>): Promise<Err
     response.status,
     detail,
   );
+}
+
+/**
+ * How long Ignite asked us to wait, in seconds.
+ *
+ * `Retry-After` is in seconds (their note, 2026-12-11): 1 on the proxy's
+ * burst 429, 5 on a restart's 503. `RateLimit-Reset` is a UNIX TIME, not a
+ * duration — reading it as one would park a screen for fifty thousand
+ * years — so it is converted, and only used when Retry-After is absent.
+ * Anything implausible is dropped rather than guessed at.
+ */
+export function retryAfterSeconds(headers?: { get(name: string): string | null }): number | undefined {
+  const after = Number(headers?.get('retry-after') ?? '');
+  if (Number.isFinite(after) && after > 0 && after <= 3600) return after;
+
+  const reset = Number(headers?.get('ratelimit-reset') ?? '');
+  if (!Number.isFinite(reset) || reset <= 0) return undefined;
+  const seconds = Math.ceil(reset - Date.now() / 1000);
+  return seconds > 0 && seconds <= 3600 ? seconds : undefined;
 }
 
 /* ───────────────────────────── sign-in ───────────────────────────── */
@@ -854,7 +894,11 @@ export type IgniteReachVerdict =
   | 'cors'
   /** Nothing answered at all. */
   | 'offline'
-  /** Ignite is reachable and unwell: a pause, a rate limit, a 5xx. */
+  /** Reachable, and asking us to wait: a restart (503, or a 502 before
+   *  Ignite's CORS update lands) or a rate limit. It says how long in
+   *  Retry-After, so a caller re-asks instead of declaring trading shut. */
+  | 'busy'
+  /** Ignite is reachable and unwell in a way waiting will not fix. */
   | 'down';
 
 /**
@@ -871,6 +915,11 @@ export function classifyReachFailure(error: unknown, answered: boolean): IgniteR
       case 'RESTRICTED_JURISDICTION': return 'restricted';
       case 'NETWORK':
       case 'TIMEOUT': return answered ? 'cors' : 'offline';
+      /* A restart or a rate limit is "ask again in a moment", and Ignite
+         says how long. The caller re-probes rather than telling the user
+         trading is closed. */
+      case 'RESTARTING':
+      case 'RATE_LIMITED': return 'busy';
       default: return 'down';
     }
   }

@@ -31,10 +31,20 @@
  *
  * What this does not invent
  * -------------------------
- * There is no 24h change here. Ignite publishes `high` and `low` per
- * ticker but no open, its /daily endpoint carries volume and fees only, and
- * /trades is per-market — so a change figure would have to be made up, and
- * these screens render a missing change as "—" rather than 0%.
+ * There is no 24h change here. The public tickers route carries `high` and
+ * `low` but no open, and /daily is volume and fees only. Ignite does
+ * publish `change24h`, on `GET /v1/markets` — but that route is
+ * region-checked (their note, 2026-12-11), so a price module that used it
+ * would show a change to some users and not others, and show none at all
+ * wherever trading is blocked. Prices must work everywhere, so the change
+ * stays with the trading screens that already read markets, and a missing
+ * change renders as "—" rather than 0%.
+ *
+ * A market with no trade in the last 24 hours is not in the tickers list at
+ * all (their note, same day) — which is why an asset can have a price one
+ * minute and none the next, as XRP did while this was built. That is
+ * reported honestly as "no price" rather than papered over: the mark price
+ * that would cover it lives on the same region-checked route.
  *
  * A thin book is still a real price, but it is worth knowing how thin: each
  * price carries the market it came from and that market's USD volume, so a

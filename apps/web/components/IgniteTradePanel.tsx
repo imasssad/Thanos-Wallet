@@ -112,7 +112,24 @@ export function IgniteTradePanel({ route, quote, amount, markets }: {
             {market ? `${market.takerFeeBps / 100}% taker` : '—'}
           </Line>
         )}
+        {/* Ignite's own 24h figure, from /v1/markets. Null where it has no
+            24h reference price (their note, 2026-12-11), and then this row
+            stays away rather than printing a 0% that reads as "flat". */}
+        {market?.change24h != null && (
+          <Line label="24h" tone={market.change24h >= 0 ? 'var(--green, #10b981)' : 'var(--red, #f87171)'}>
+            {`${market.change24h >= 0 ? '+' : ''}${market.change24h.toFixed(2)}%`}
+          </Line>
+        )}
       </div>
+
+      {/* A market Ignite has paused takes no orders. Said here, before the
+          amount is typed, rather than as a refusal afterwards — USDT is
+          paused today (their note, 2026-12-11). */}
+      {market && (market.status !== 'active' || !market.tradingEnabled) && (
+        <div style={{ marginTop: 8, fontSize: 12, color: 'var(--amber, #fbbf24)', lineHeight: 1.5 }}>
+          {`Ignite has ${market.status === 'delisted' ? 'delisted' : 'paused'} ${market.symbol}. No orders can be placed on it right now.`}
+        </div>
+      )}
 
       {/* The LAX rule, stated before the order rather than after a 400:
           Ignite only spends LAX it can trace to this market's own contract. */}

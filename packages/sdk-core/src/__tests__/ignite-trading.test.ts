@@ -10,6 +10,8 @@ import { IgniteUnavailable } from '../swaps/ignite-market-data';
 import { describeIgniteError } from '../swaps/ignite-routes';
 import {
   classifyReachFailure,
+  fetchIgniteMarkets,
+  retryAfterSeconds,
   IGNITE_SIWE_DOMAIN,
   IGNITE_SIWE_DOMAINS,
   IgniteTradingError,
@@ -41,15 +43,16 @@ const MARKET: IgniteMarket = {
   takerFeeBps: 10, makerFeeBps: 0,
   tickSize: '0.0001', sizeStep: '0.01', minOrderSize: '1', maxOrderSize: '1000',
   chainId: 9005, laxTokenAddress: LAX_CONTRACT,
+  change24h: null, markPrice: null,
 };
 
 const SESSION: IgniteSession = { token: 'tok', expiresAt: Date.now() + 3_600_000, address: '0x'.padEnd(42, 'a') };
 
-function jsonResponse(body: unknown, status = 200) {
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
   return {
     ok: status >= 200 && status < 300,
     status,
-    headers: { get: () => null },
+    headers: { get: (n: string) => headers[n.toLowerCase()] ?? null },
     json: async () => body,
     text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
   };
@@ -349,6 +352,45 @@ describe('reading the account', () => {
    2026-12-10). CORS compares origins exactly, so this must too: a near
    miss that passed here would show a sign-in button the browser then
    cannot use. */
+/* Ignite's answers of 2026-12-11: change24h is a percentage on
+   /v1/markets, null where it has no 24h reference price, and markPrice
+   covers a market with no recent trade (the tickers route lists only
+   markets traded in the last 24 hours). */
+describe('what a market says about itself', () => {
+  const marketBody = (extra: Record<string, unknown>) => ({
+    symbol: 'LITHO_USDC', type: 'spot', status: 'active', tradingEnabled: true,
+    takerFeeBps: 30, makerFeeBps: 0, tickSize: '0.0001', sizeStep: '0.01',
+    minOrderSize: '1', maxOrderSize: '1000', chainId: 1,
+    laxTokenAddress: '0xbd79b7db6f70979df7f4124e161eb3586085d140', ...extra,
+  });
+  const read = async (extra: Record<string, unknown>) => {
+    const fetchImpl = vi.fn(async () => jsonResponse([marketBody(extra)]));
+    const [m] = await fetchIgniteMarkets({ session: SESSION, fetchImpl: fetchImpl as never });
+    return m;
+  };
+
+  it('keeps the 24h change, in both directions', async () => {
+    expect((await read({ change24h: 4.21 })).change24h).toBe(4.21);
+    expect((await read({ change24h: -6.5 })).change24h).toBe(-6.5);
+    // Zero is a real answer — the market did not move.
+    expect((await read({ change24h: 0 })).change24h).toBe(0);
+  });
+
+  it('keeps "no 24h reference" apart from "no change"', async () => {
+    // Null, absent, or a shape we cannot read: all mean unknown, and the
+    // screens leave the row out rather than printing 0%.
+    expect((await read({ change24h: null })).change24h).toBeNull();
+    expect((await read({})).change24h).toBeNull();
+    expect((await read({ change24h: 'oops' })).change24h).toBeNull();
+    expect((await read({ change24h: Number.NaN })).change24h).toBeNull();
+  });
+
+  it('keeps markPrice exactly, for the markets tickers does not list', async () => {
+    expect((await read({ markPrice: '6.80272' })).markPrice).toBe('6.80272');
+    expect((await read({})).markPrice).toBeNull();
+  });
+});
+
 describe('browser origins Ignite accepts', () => {
   it('accepts the two it named', () => {
     expect(igniteAllowsBrowserOrigin('https://thanos.fi')).toBe(true);
@@ -405,10 +447,35 @@ describe('reach verdicts', () => {
     expect(classifyReachFailure(new IgniteTradingError('x', 'INVALID_ORDER', 0), false)).toBe('down');
   });
 
-  it('reports a rate limit and a pause as down, not as unreachable', () => {
-    expect(classifyReachFailure(new IgniteUnavailable('x', 'RATE_LIMITED', 30), false)).toBe('down');
+  /* A rate limit and a restart are "wait", and Ignite says how long
+     (Retry-After: 1 on the proxy's burst 429, 5 on a restart — their note,
+     2026-12-11). Calling those `down` told the user trading was closed when
+     one second would have fixed it. Anything waiting cannot fix is still
+     `down`. */
+  it('reports a rate limit and a restart as busy, and a real fault as down', () => {
+    expect(classifyReachFailure(new IgniteUnavailable('x', 'RATE_LIMITED', 1), false)).toBe('busy');
+    expect(classifyReachFailure(new IgniteUnavailable('x', 'RESTARTING', 5), false)).toBe('busy');
     expect(classifyReachFailure(new IgniteUnavailable('x', 'SERVER_ERROR'), false)).toBe('down');
     expect(classifyReachFailure(new Error('something else'), false)).toBe('down');
+  });
+
+  it('reads the wait Ignite asked for, and refuses a nonsensical one', () => {
+    const h = (v: Record<string, string>) => ({ get: (n: string) => v[n.toLowerCase()] ?? null });
+    // Seconds, as Ignite sends them.
+    expect(retryAfterSeconds(h({ 'retry-after': '1' }))).toBe(1);
+    expect(retryAfterSeconds(h({ 'retry-after': '5' }))).toBe(5);
+    // RateLimit-Reset is a UNIX TIME. Read as a duration it would park the
+    // screen for fifty thousand years, so it is converted, and only used
+    // when Retry-After is absent.
+    const inTen = Math.floor(Date.now() / 1000) + 10;
+    expect(retryAfterSeconds(h({ 'ratelimit-reset': String(inTen) }))).toBeLessThanOrEqual(10);
+    expect(retryAfterSeconds(h({ 'ratelimit-reset': String(inTen) }))).toBeGreaterThan(0);
+    expect(retryAfterSeconds(h({ 'retry-after': '2', 'ratelimit-reset': String(inTen) }))).toBe(2);
+    // A reset already past, an absurd wait, or nothing at all: no hint.
+    expect(retryAfterSeconds(h({ 'ratelimit-reset': '1' }))).toBeUndefined();
+    expect(retryAfterSeconds(h({ 'retry-after': '99999' }))).toBeUndefined();
+    expect(retryAfterSeconds(h({}))).toBeUndefined();
+    expect(retryAfterSeconds(undefined)).toBeUndefined();
   });
 });
 
@@ -430,15 +497,40 @@ describe('wording', () => {
     expect(new Set([geo, busy, paused, hold]).size).toBe(4);
   });
 
-  it('names a 503 with no code in the body as a pause, not a bare status', async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse({}, 503));
-    const err = await placeIgniteOrder(
-      { market: 'LAX_USDC', side: 'buy', type: 'limit', size: '10', price: '1', clientOrderId: 'k' },
-      MARKET,
-      { session: SESSION, fetchImpl: fetchImpl as never },
-    ).catch((e: unknown) => e);
-    expect((err as IgniteTradingError).code).toBe('SERVICE_UNAVAILABLE');
+  /* 503 is a restart, which Ignite answers with Retry-After: 5, and a 502
+     is the same thing until their CORS update lands. Both now carry the
+     wait instead of reading as a flat refusal. */
+  it('treats a 503 and a 502 as a restart, with the wait Ignite asked for', async () => {
+    for (const status of [503, 502] as const) {
+      const fetchImpl = vi.fn(async () => jsonResponse({}, status, { 'retry-after': '5' }));
+      const err = await placeIgniteOrder(
+        { market: 'LAX_USDC', side: 'buy', type: 'limit', size: '10', price: '1', clientOrderId: 'k' },
+        MARKET,
+        { session: SESSION, fetchImpl: fetchImpl as never },
+      ).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(IgniteUnavailable);
+      expect((err as IgniteUnavailable).code).toBe('RESTARTING');
+      expect((err as IgniteUnavailable).retryAfterSeconds).toBe(5);
+    }
+  });
+
+  it('keeps a deliberate pause apart from a restart, on the same status', async () => {
+    // 503 with Ignite's own code is a pause it chose, not a restart: saying
+    // "try again in 5s" would be a promise the venue never made.
+    const fetchImpl = vi.fn(async () => jsonResponse({ code: 'OPERATIONAL_PAUSED' }, 503));
+    const err = await fetchIgniteMarkets({ session: SESSION, fetchImpl: fetchImpl as never })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(IgniteTradingError);
+    expect((err as IgniteTradingError).code).toBe('OPERATIONAL_PAUSED');
     expect(describeTradingError(err)).toMatch(/paused trading/);
+  });
+
+  it('assumes a five-second wait on a restart that names none', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({}, 503));
+    const err = await fetchIgniteMarkets({ session: SESSION, fetchImpl: fetchImpl as never })
+      .catch((e: unknown) => e);
+    expect((err as IgniteUnavailable).code).toBe('RESTARTING');
+    expect((err as IgniteUnavailable).retryAfterSeconds).toBe(5);
   });
 
   it('gives every login refusal its own sentence', () => {

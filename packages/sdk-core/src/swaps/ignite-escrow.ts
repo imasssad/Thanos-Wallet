@@ -26,8 +26,21 @@ import { SwapResponseInvalid } from './validate';
  * Kept as a named constant so a screen states the real reason rather than
  * implying the feature is merely unfinished.
  */
+export const IGNITE_WITHDRAWAL_URL = 'https://ignite.trade/withdraw';
+
+/**
+ * Why the wallet cannot offer a withdrawal.
+ *
+ * Settled by Ignite (2026-12-11): there is no public endpoint and none is
+ * planned, because a withdrawal needs the user's 2FA code and a wallet
+ * signature on Ignite's own site. So this is permanent, not unfinished, and
+ * the wallet's job is to send people to the right page.
+ *
+ * It also fixes what `withdrawalsEnabled` on a rail means: that the network
+ * is open for withdrawals *there*, not that an API exists here.
+ */
 export const IGNITE_WITHDRAWALS_UNSUPPORTED =
-  'Ignite publishes no withdrawal endpoint, so withdrawals happen on Ignite’s own site.';
+  `Withdrawing needs your 2FA code and a signature on Ignite’s own site: ${IGNITE_WITHDRAWAL_URL}`;
 
 export interface EscrowAsset {
   readonly symbol: string;
@@ -188,11 +201,33 @@ export interface DepositTarget {
   readonly minimumHuman: string | null;
 }
 
+/**
+ * Deposit routes the wallet holds shut whatever the config says, keyed by
+ * `chainId:SYMBOL`.
+ *
+ * Only Lithosphere LAX today. Ignite's config will carry its contract
+ * address during a test-accounts-only phase, and a wallet that read the
+ * config alone would open the route then — sending real funds into a test
+ * phase. Each entry says what the user is told and what lifts it.
+ */
+export const IGNITE_HELD_DEPOSITS: Readonly<Record<string, string>> = Object.freeze({
+  '9005:LAX': 'Ignite isn’t taking LAX deposits on Lithosphere yet. It is opening in stages, and the wallet will offer it once Ignite says the stage for everyone has started.',
+});
+
+/** The hold on a route, or null. Case- and spacing-insensitive on the
+ *  symbol, because it comes from a remote config. */
+export function depositHold(chainId: number, symbol: string): string | null {
+  return IGNITE_HELD_DEPOSITS[`${chainId}:${symbol.trim().toUpperCase()}`] ?? null;
+}
+
 export type DepositRefusalCode =
   /** The rail is not taking deposits at all. */
   | 'DEPOSITS_DISABLED'
   /** Ignite lists no rail for that chain. */
   | 'NO_RAIL'
+  /** The wallet holds this route shut until Ignite says otherwise, even
+   *  though the config describes it (see IGNITE_HELD_DEPOSITS). */
+  | 'HELD'
   /** The rail does not carry that asset. */
   | 'ASSET_NOT_ON_RAIL'
   /** The rail names a token standard but no contract to transfer. */
@@ -233,6 +268,13 @@ export function railsAccepting(config: EscrowConfig | null, symbol: string): rea
  * Lithosphere cannot be deposited yet, and when it opens it will trade only
  * on Lithosphere pairs. So the refusal says "not yet" rather than asking
  * the user to go and find out.
+ *
+ * And it stays refused even if a contract address appears in the config.
+ * Ignite asked for exactly that (2026-12-11): "please wait for our message
+ * rather than watching the address field, because the first phase is for
+ * test accounts only". A config-driven wallet would otherwise open the
+ * route the moment their test phase went live and send real user funds into
+ * it. `IGNITE_HELD_DEPOSITS` is that hold, and only a release lifts it.
  */
 export function depositTargetFor(
   config: EscrowConfig | null,
@@ -247,6 +289,12 @@ export function depositTargetFor(
     return { ok: false, refusal: { code: 'DEPOSITS_DISABLED', reason: `Ignite is not taking ${rail.chain} deposits right now.` } };
   }
   const want = symbol.trim().toUpperCase();
+  /* Before anything the config says: a route the wallet holds shut stays
+     shut, address or no address. Checked here rather than in each client so
+     one place decides it. */
+  const held = depositHold(chainId, want);
+  if (held) return { ok: false, refusal: { code: 'HELD', reason: held } };
+
   const asset = rail.assets.find(a => a.symbol.toUpperCase() === want);
   if (!asset) {
     return { ok: false, refusal: { code: 'ASSET_NOT_ON_RAIL', reason: `Ignite does not take ${symbol} deposits on ${rail.chain}.` } };
@@ -257,6 +305,8 @@ export function depositTargetFor(
       refusal: {
         code: 'NO_TOKEN_ADDRESS',
         reason: `Ignite isn’t taking ${asset.symbol} deposits on ${rail.chain} yet — it publishes no contract address for it, so there is no transfer the wallet could build.`,
+        /* For LAX on Lithosphere this branch is unreachable: the hold above
+           answers first, and keeps answering once an address appears. */
       },
     };
   }
