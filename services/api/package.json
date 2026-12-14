@@ -20,7 +20,7 @@
     "express": "^4.21.1",
     "express-rate-limit": "^7.4.0",
     "ioredis": "^5.4.1",
-    "jose": "^6.2.15",
+    "jose": "^6.3.1",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "prom-client": "^15.1.3",
