@@ -231,6 +231,55 @@ export function useIgniteReach(enabled: boolean): ReachState {
 
 /* ───────────────────────────── sign-in ───────────────────────────── */
 
+/**
+ * Which addresses have signed in to Ignite before, so the next session can
+ * be taken out without asking again.
+ *
+ * What is remembered is CONSENT, not the bearer: a list of addresses, which
+ * is not a credential and grants nothing on its own. The token itself still
+ * never touches disk, for the reason in the header — it authorises a
+ * custodial account, and storage would leave it for the next person at this
+ * browser. Signing out forgets the address, so the next sign-in is asked
+ * for again.
+ *
+ * This is what stops the venue asking for a signature on every reload. The
+ * SIWE message is a message, not a transaction: re-signing it moves nothing
+ * and commits nothing, so doing it for an address that has already agreed
+ * costs the user nothing and saves them a prompt each time.
+ */
+const CONSENT_KEY = 'thanos.ignite.signedIn.v1';
+
+function consentedAddresses(): string[] {
+  try {
+    const raw = localStorage.getItem(CONSENT_KEY);
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((a): a is string => typeof a === 'string') : [];
+  } catch {
+    return [];                                   // private mode, or blocked storage
+  }
+}
+
+/** Has this address signed in to Ignite before on this browser? */
+export function hasIgniteConsent(address: string | null | undefined): boolean {
+  if (!address) return false;
+  return consentedAddresses().includes(address.toLowerCase());
+}
+
+function rememberIgniteConsent(address: string): void {
+  try {
+    const next = [...new Set([...consentedAddresses(), address.toLowerCase()])];
+    localStorage.setItem(CONSENT_KEY, JSON.stringify(next));
+  } catch { /* storage unavailable: the user is asked again next time, which is safe */ }
+}
+
+function forgetIgniteConsent(address: string | null | undefined): void {
+  try {
+    if (!address) { localStorage.removeItem(CONSENT_KEY); return; }
+    const next = consentedAddresses().filter((a) => a !== address.toLowerCase());
+    localStorage.setItem(CONSENT_KEY, JSON.stringify(next));
+  } catch { /* nothing to forget if nothing could be stored */ }
+}
+
 export interface SignInState {
   readonly busy: boolean;
   readonly error: string | null;
@@ -247,29 +296,71 @@ export interface SignInState {
 export function useIgniteSignIn(evmAddress: string | null | undefined): SignInState {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const session = useIgniteSession();
+  /** One silent attempt per address per mount: a venue that refuses must not
+   *  be asked again on every render. */
+  const tried = useRef<string | null>(null);
+
+  const establish = useCallback(async (address: string) => {
+    const next = await signInToIgnite({
+      // The domain and URI come from sdk-core: Ignite's verifier only
+      // accepts its own host on line 1, and naming the wallet there is
+      // what domain_mismatch means.
+      address,
+      chainId: SIWE_CHAIN_ID,
+      signMessage: async (message) => (await signerSignMessage(message)).signature,
+    }, { apiBase: TRADING_BASE });
+    setIgniteSession(next);
+    rememberIgniteConsent(address);
+  }, []);
 
   const signIn = useCallback(async () => {
     if (!evmAddress) { setError('Unlock the wallet first.'); return; }
     setBusy(true);
     setError(null);
     try {
-      const session = await signInToIgnite({
-        // The domain and URI come from sdk-core: Ignite's verifier only
-        // accepts its own host on line 1, and naming the wallet there is
-        // what domain_mismatch means.
-        address: evmAddress,
-        chainId: SIWE_CHAIN_ID,
-        signMessage: async (message) => (await signerSignMessage(message)).signature,
-      }, { apiBase: TRADING_BASE });
-      setIgniteSession(session);
+      await establish(evmAddress);
     } catch (e) {
       setError(describeIgniteFailure(e));
     } finally {
       setBusy(false);
     }
+  }, [evmAddress, establish]);
+
+  /* Take the session out again, without asking, for an address that has
+     already agreed to this once. The token is memory-only by design, so it
+     is gone after every reload — and re-asking for a signature each time is
+     the thing being fixed here. Nothing is signed for an address that has
+     not signed in before: the button is still how the first one happens. */
+  useEffect(() => {
+    if (!evmAddress || session || busy) return;
+    if (!hasIgniteConsent(evmAddress)) return;
+    if (tried.current === evmAddress) return;
+    tried.current = evmAddress;
+
+    let cancelled = false;
+    setBusy(true);
+    void establish(evmAddress)
+      .catch((e) => {
+        // A silent attempt that fails is not an error the user asked to see:
+        // the Sign in button is still there, and pressing it reports properly.
+        // Consent is dropped only when the venue rejects the identity itself,
+        // so a restart or a flaky network does not make them agree again.
+        if (!cancelled && e instanceof IgniteTradingError) forgetIgniteConsent(evmAddress);
+      })
+      .finally(() => { if (!cancelled) setBusy(false); });
+    return () => { cancelled = true; };
+  }, [evmAddress, session, busy, establish]);
+
+  const signOut = useCallback(() => {
+    // Forgetting consent is the point of signing out: without it the next
+    // render would silently sign straight back in.
+    forgetIgniteConsent(evmAddress);
+    tried.current = evmAddress ?? null;
+    clearIgniteSession();
   }, [evmAddress]);
 
-  return { busy, error, signIn, signOut: clearIgniteSession };
+  return { busy, error, signIn, signOut };
 }
 
 /* ───────────────────────────── account ───────────────────────────── */
