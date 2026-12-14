@@ -164,9 +164,19 @@ export const ECOSYSTEM_APPS: EcosystemApp[] = [
   {
     id: 'degens',
     name: 'Degens Casino',
-    description: 'Community hub for Lithosphere degens.',
-    url: 'https://degens.lt',
+    description: 'Casino and games for Lithosphere degens.',
+    // The casino is its own site, not the degens.lt root (client 2026-12-14).
+    url: 'https://casino.degens.lt',
     color: '#f97316',
+    category: 'Community',
+    section: 'Community',
+  },
+  {
+    id: 'degens-launch',
+    name: 'Degens Launch',
+    description: 'Token launchpad for Lithosphere degens.',
+    url: 'https://degens.lt',
+    color: '#84cc16',
     category: 'Community',
     section: 'Community',
   },

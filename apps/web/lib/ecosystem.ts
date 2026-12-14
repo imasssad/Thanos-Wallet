@@ -33,7 +33,10 @@ const WEB_ICONS: Record<string, string> = {
   'litho-deals':     '/images/dapps/litho-deals.png', // the double-struck 𝕃 mark
   lithoscan:         '/images/dapps/lithoscan.png',   // client-supplied 2026-09-11
   'litho-finance':   '/images/dapps/litho-finance.png', // client-supplied 2026-11-13
-  degens:            '/images/dapps/degens.png',        // client-supplied 2026-11-24
+  // The rocket mark is the LAUNCH logo — it was on the casino row by mistake.
+  'degens-launch':   '/images/dapps/degens-launch.png', // client-supplied 2026-11-24
+  // Degens Casino has no mark yet: it falls back to its letter tile until one
+  // is supplied, rather than wearing the launchpad's rocket.
   // The product's own brand mark, from the litho-vault repo (docs/brand).
   lithovault:        '/images/dapps/lithovault.png',
 };

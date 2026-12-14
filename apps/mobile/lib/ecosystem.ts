@@ -36,7 +36,8 @@ export const ECOSYSTEM_APPS: EcosystemApp[] = [
   { id: 'colle',  name: 'Colle AI',       description: 'Multi-chain, AI-powered NFT creation and trading.', url: 'https://colle.ai',       color: '#a3e635', category: 'NFT · AI',  section: 'NFTs' },
   { id: 'lithoscan',       name: 'LithoScan',       description: 'Block explorer for Lithosphere.',                                     url: 'https://lithoscan.ai',      color: '#3b7af7', category: 'Explorer', section: 'Infrastructure' },
   { id: 'litho-deals', name: 'LITHO Deals', description: 'Deals, offers and rewards across the Lithosphere ecosystem.', url: 'https://deals.litho.ai', color: '#3b7af7', category: 'Rewards', section: 'Rewards' },
-  { id: 'degens', name: 'Degens Casino', description: 'Community hub for Lithosphere degens.', url: 'https://degens.lt', color: '#f97316', category: 'Community', section: 'Community' },
+  { id: 'degens', name: 'Degens Casino', description: 'Casino and games for Lithosphere degens.', url: 'https://casino.degens.lt', color: '#f97316', category: 'Community', section: 'Community' },
+  { id: 'degens-launch', name: 'Degens Launch', description: 'Token launchpad for Lithosphere degens.', url: 'https://degens.lt', color: '#84cc16', category: 'Community', section: 'Community' },
 ];
 
 export function groupBySection<T extends { section: string }>(apps: T[]): { section: string; apps: T[] }[] {

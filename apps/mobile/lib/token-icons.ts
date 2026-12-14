@@ -160,7 +160,9 @@ const DAPP_ICONS: Record<string, ImageSourcePropType> = {
   'litho-deals':     require('../assets/images/dapps/litho-deals.png'),
   lithoscan:         require('../assets/images/dapps/lithoscan.png'), // client-supplied 2026-09-11
   'litho-finance':   require('../assets/images/dapps/litho-finance.png'), // client-supplied 2026-11-13
-  degens:            require('../assets/images/dapps/degens.png'),        // client-supplied 2026-11-24
+  // The rocket mark is the LAUNCH logo — it was on the casino row by mistake.
+  // Degens Casino has no mark yet and falls back to its letter tile.
+  'degens-launch':   require('../assets/images/dapps/degens-launch.png'), // client-supplied 2026-11-24
   // The product's own brand mark, from the litho-vault repo (docs/brand).
   lithovault:        require('../assets/images/dapps/lithovault.png'),
 };
