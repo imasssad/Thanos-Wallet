@@ -42,6 +42,10 @@ export const BUNDLED_ICONS: Record<string, string> = {
   pol:    '/images/tokens/pol.png',    // Polygon (POL, ex-MATIC)
   matic:  '/images/tokens/pol.png',    // legacy ticker alias
   avax:   '/images/tokens/avax.png',   // Avalanche C-Chain
+  // Wrapped forms wear the underlying coin's mark, the same way litbtc does
+  // above. Both trade on Ignite and had nothing but a letter tile before.
+  weth:   '/images/tokens/eth.png',
+  wbnb:   '/images/tokens/bnb.png',
 };
 export function iconFor(sym: string): string | null {
   const k = (sym || '').toLowerCase();

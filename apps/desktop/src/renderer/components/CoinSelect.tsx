@@ -47,6 +47,10 @@ export const BUNDLED_ICONS: Record<string, string> = {
   pol:    './images/tokens/pol.png',
   matic:  './images/tokens/pol.png',
   avax:   './images/tokens/avax.png',
+  // Wrapped forms wear the underlying coin's mark, as litbtc does. Both
+  // trade on Ignite and had nothing but a letter tile before.
+  weth:   './images/tokens/eth.png',
+  wbnb:   './images/tokens/bnb.png',
   // Wrapped/bridged marks reuse their underlying asset's logo (matches the
   // pol/matic + litbtc/btc aliasing above). Without these, Swap's wLITHO /
   // LitETH render as a bare letter even in the new icon dropdown.

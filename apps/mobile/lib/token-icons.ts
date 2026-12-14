@@ -48,6 +48,10 @@ const BUNDLED: Record<string, ImageSourcePropType> = {
   btc:    require('../assets/images/tokens/btc.png'),
   litbtc: require('../assets/images/tokens/btc.png'),
   avax:   require('../assets/images/tokens/avax.png'),
+  // Wrapped forms wear the underlying coin's mark, as litbtc does above.
+  // Both trade on Ignite and had nothing but a letter tile before.
+  weth:   require('../assets/images/tokens/eth.png'),
+  wbnb:   require('../assets/images/tokens/bnb.png'),
   pol:    require('../assets/images/tokens/pol.png'),
 };
 
