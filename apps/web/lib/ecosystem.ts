@@ -35,8 +35,9 @@ const WEB_ICONS: Record<string, string> = {
   'litho-finance':   '/images/dapps/litho-finance.png', // client-supplied 2026-11-13
   // The rocket mark is the LAUNCH logo — it was on the casino row by mistake.
   'degens-launch':   '/images/dapps/degens-launch.png', // client-supplied 2026-11-24
-  // Degens Casino has no mark yet: it falls back to its letter tile until one
-  // is supplied, rather than wearing the launchpad's rocket.
+  // Animated: the casino's mark is a GIF (client 2026-12-15). Mobile uses the
+  // transparent PNG instead — see token-icons.ts.
+  degens:            '/images/dapps/degens.gif',
   // The product's own brand mark, from the litho-vault repo (docs/brand).
   lithovault:        '/images/dapps/lithovault.png',
 };

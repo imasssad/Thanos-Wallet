@@ -165,8 +165,13 @@ const DAPP_ICONS: Record<string, ImageSourcePropType> = {
   lithoscan:         require('../assets/images/dapps/lithoscan.png'), // client-supplied 2026-09-11
   'litho-finance':   require('../assets/images/dapps/litho-finance.png'), // client-supplied 2026-11-13
   // The rocket mark is the LAUNCH logo — it was on the casino row by mistake.
-  // Degens Casino has no mark yet and falls back to its letter tile.
   'degens-launch':   require('../assets/images/dapps/degens-launch.png'), // client-supplied 2026-11-24
+  // The casino's mark is an animated GIF on the other clients. React Native's
+  // Image does not animate a GIF on Android without Fresco's animated-gif
+  // support, which this app does not bundle, so mobile takes the transparent
+  // PNG of the same lockup rather than a frozen first frame on half the
+  // devices and motion on the other half.
+  degens:            require('../assets/images/dapps/degens.png'),
   // The product's own brand mark, from the litho-vault repo (docs/brand).
   lithovault:        require('../assets/images/dapps/lithovault.png'),
 };

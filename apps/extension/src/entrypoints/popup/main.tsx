@@ -233,8 +233,9 @@ const DAPP_ICONS: Record<string, string> = {
   lithoscan: '/images/dapps/lithoscan.png', // client-supplied 2026-09-11
   'litho-finance': '/images/dapps/litho-finance.png', // client-supplied 2026-11-13
   // The rocket mark is the LAUNCH logo — it was on the casino row by mistake.
-  // Degens Casino has no mark yet and falls back to its letter tile.
   'degens-launch': '/images/dapps/degens-launch.png', // client-supplied 2026-11-24
+  // Animated: the casino's mark is a GIF (client 2026-12-15).
+  degens: '/images/dapps/degens.gif',
   // The product's own brand mark, from the litho-vault repo (docs/brand).
   lithovault: '/images/dapps/lithovault.png',
   // Shipped in web/mobile but never copied here, so LITHO Deals showed a letter.
