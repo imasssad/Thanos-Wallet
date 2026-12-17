@@ -106,15 +106,50 @@ jobs:
             printf '%s\n' "$HOST_KEY" >> ~/.ssh/known_hosts
           else
             echo "::warning::VPS_SSH_HOST_KEY secret not set — falling back to ssh-keyscan (trust-on-first-use, no MITM protection on this run). Set VPS_SSH_HOST_KEY to close this gap."
-            ssh-keyscan -H "${{ secrets.VPS_SSH_HOST }}" >> ~/.ssh/known_hosts
+            # ssh-keyscan gives up after 5s and exits non-zero, and this step
+            # runs under `bash -e`, so a single unanswered probe used to fail
+            # the whole deploy: 2 of the 20 runs before 2026-12-17 needed a
+            # re-run, each dying here 5s in with the code untouched. The host
+            # is a VPS that is briefly unreachable now and then, so ask more
+            # than once before concluding it is down.
+            keyscan_ok=
+            for attempt in 1 2 3 4 5; do
+              if ssh-keyscan -T 15 -H "${{ secrets.VPS_SSH_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null; then
+                keyscan_ok=1
+                break
+              fi
+              echo "ssh-keyscan attempt $attempt found no host key; retrying in $((attempt * 5))s"
+              sleep $((attempt * 5))
+            done
+            if [ -z "$keyscan_ok" ]; then
+              echo "::error::No SSH host key from ${{ secrets.VPS_SSH_HOST }} after 5 attempts over ~75s. The VPS is not answering on port 22 — check that it is up and sshd is running. Setting VPS_SSH_HOST_KEY removes this lookup from the deploy path entirely."
+              exit 1
+            fi
           fi
 
       - name: Pull + rebuild + restart website
         run: |
           set -euo pipefail
-          ssh -i ~/.ssh/id_ed25519 \
-            "${{ secrets.VPS_SSH_USER }}@${{ secrets.VPS_SSH_HOST }}" \
-            'sudo -n /usr/local/sbin/thanos-deploy-web'
+          # Retry only a failure to CONNECT. ssh exits 255 for its own
+          # transport errors and otherwise passes the remote command's exit
+          # code straight through, so a deploy script that ran and failed is
+          # reported as-is and never silently run twice.
+          for attempt in 1 2 3; do
+            set +e
+            ssh -i ~/.ssh/id_ed25519 \
+              -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+              "${{ secrets.VPS_SSH_USER }}@${{ secrets.VPS_SSH_HOST }}" \
+              'sudo -n /usr/local/sbin/thanos-deploy-web'
+            status=$?
+            set -e
+            if [ "$status" -ne 255 ]; then
+              exit "$status"
+            fi
+            echo "ssh could not reach the host (attempt $attempt); retrying in $((attempt * 10))s"
+            sleep $((attempt * 10))
+          done
+          echo "::error::Could not open an SSH connection to the VPS after 3 attempts."
+          exit 1
 
       - name: Smoke-check
         run: |
