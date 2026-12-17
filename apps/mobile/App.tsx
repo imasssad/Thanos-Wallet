@@ -5091,8 +5091,16 @@ function SendScreen({ goBack, initialChain, initialSym, initialChainId, initialN
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <TextInput
             style={[styles.input, { flex: 1, backgroundColor: 'transparent', borderWidth: 0, padding: 0, fontSize: 14, fontFamily: MONO }]}
-            /* litho1 first on Lithosphere; another EVM network takes 0x. */
-            placeholder={coinChainId != null && coinChainId !== LITHO_CHAIN_ID ? '0x… / name.litho' : CHAIN_META[chain].placeholder}
+            /* litho1 first on Lithosphere; another EVM network takes 0x. A
+               Lithic token is a Lithosphere asset and asks for the
+               Lithosphere form only — the 0x form is hidden for it (client
+               2026-12-17). Hidden, not refused: both forms are the same
+               account and a pasted 0x still sends. */
+            placeholder={
+              coinChainId != null && coinChainId !== LITHO_CHAIN_ID ? '0x… / name.litho'
+              : coin?.nativeTarget ? 'litho1… / name.litho'
+              : CHAIN_META[chain].placeholder
+            }
             placeholderTextColor={C.textMuted}
             value={to}
             onChangeText={setTo}
@@ -5434,13 +5442,15 @@ const RECEIVE_NETWORKS: Array<{ id: ReceiveChain; name: string; sym: string; cha
  *  `evm:<chainId>`. */
 interface ReceiveNetworkRow { id: string; name: string; sym: string; chainId?: number }
 
-const RECEIVE_ASSETS: Record<ReceiveChain, Array<{ sym: string; name: string }>> = {
+const RECEIVE_ASSETS: Record<ReceiveChain, Array<{ sym: string; name: string; lithic?: boolean }>> = {
   'lithosphere-mainnet': [
     { sym: 'LITHO', name: 'Lithosphere' },
     // The Lithic LAX. Named here because it is in no ERC-20 catalog — it
     // lives behind the gateway — so without this line the one asset the
     // ecosystem is built around could not be chosen on Receive.
-    { sym: 'LAX', name: 'Lithosphere Algorithmic' },
+    // `lithic` is flagged, not matched by symbol: a user-added ERC-20 could
+    // also be called "LAX", and only this one is the gateway-read token.
+    { sym: 'LAX', name: 'Lithosphere Algorithmic', lithic: true },
   ],
   bitcoin: [{ sym: 'BTC',  name: 'Bitcoin' }],
   solana:  [{ sym: 'SOL',  name: 'Solana' }],
@@ -5480,7 +5490,7 @@ function ReceiveScreen({ goBack, initialSym, initialChainId }: { goBack: () => v
   /** SafePal step flow: network -> asset -> qr. Pre-seeded receives start at qr. */
   const [step, setStep] = useState<'network' | 'asset' | 'qr'>(preseeded ? 'qr' : 'network');
   /** The asset being received (drives the QR header + warning). */
-  const [asset, setAsset] = useState<{ sym: string; name: string } | null>(preseedAsset);
+  const [asset, setAsset] = useState<{ sym: string; name: string; lithic?: boolean } | null>(preseedAsset);
   /** Active chain — switches the displayed address + QR. */
   const [chain, setChain] = useState<string>(preseeded ? preseedChain : 'lithosphere-mainnet');
   /* Networks the user added themselves — Makalu, say. They belong in this
@@ -5592,11 +5602,19 @@ function ReceiveScreen({ goBack, initialSym, initialChainId }: { goBack: () => v
     return () => { cancelled = true; };
   }, [chain, btcAddr, solAddr, atomAddr]);
 
+  /* A Lithic token is a Lithosphere-native asset and is shown with the
+     Lithosphere address only — no 0x form and no way to switch to one
+     (client 2026-12-17). Both forms are the same account, so this hides a
+     format rather than withholding an address. Gating the value as well as
+     the link means a toggle left on by another asset cannot leak the 0x
+     form onto this one. */
+  const altAllowed = isLitho && !!lithoAddr && !asset?.lithic;
+
   const displayed =
     chain === 'bitcoin' ? btcAddr
     : chain === 'solana'  ? solAddr
     : chain === 'cosmos'  ? atomAddr
-    : isLitho ? (lithoAddr && !showAlt ? lithoAddr : walletAddr)
+    : isLitho ? (lithoAddr && !(altAllowed && showAlt) ? lithoAddr : walletAddr)
     : walletAddr;  // external EVM (Ethereum/BNB/Polygon/…) → the 0x address
 
   /* Generate a real QR for the currently-displayed address. Re-renders
@@ -5782,7 +5800,7 @@ function ReceiveScreen({ goBack, initialSym, initialChainId }: { goBack: () => v
         {/* litho1 is the address (QR, copy, share). The 0x form of the same
             address is a small secondary link — for an app or exchange that
             only takes 0x — never a toggle of equal weight. */}
-        {isLitho && !!lithoAddr && (
+        {altAllowed && (
           <Pressable onPress={() => setShowAlt((v) => !v)} hitSlop={8} accessibilityRole="button" style={{ alignSelf: 'center' }}>
             <Text style={{ color: C.textMuted, fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
               {showAlt ? 'Show litho1 address' : 'Show EVM address (0x)'}

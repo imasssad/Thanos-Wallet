@@ -3961,7 +3961,15 @@ function SendModal({ onClose, initialChain, initialChainId, initialCoin, initial
         )}
 
         <label className="field-label" style={{ marginTop: 14 }}>Recipient address</label>
-        <input className="field-input" placeholder={network.chainId === LITHO_MAINNET ? 'litho1… , 0x… or name.litho' : DESKTOP_CHAIN_META[chain].placeholder} value={to} onChange={e => setTo(e.target.value)}/>
+        {/* A Lithic token is a Lithosphere asset and asks for the Lithosphere
+            form only — the 0x form is hidden for it (client 2026-12-17).
+            Hidden, not refused: both forms are the same account, the transfer
+            is built from the 0x form either way, and a pasted 0x still sends. */}
+        <input className="field-input" placeholder={
+          network.chainId !== LITHO_MAINNET ? DESKTOP_CHAIN_META[chain].placeholder
+          : coin?.nativeTarget ? 'litho1… or name.litho'
+          : 'litho1… , 0x… or name.litho'
+        } value={to} onChange={e => setTo(e.target.value)}/>
         {toEvm && checkRecipient(toEvm) && (
           <div role="alert" style={{ fontSize: 11, color: 'var(--red, #ef4444)', marginTop: 4, fontWeight: 600 }}>{checkRecipient(toEvm)}</div>
         )}

@@ -1321,7 +1321,11 @@ export function SendModal({ onClose, initialNetwork, initialCoin, initialAddress
               isSolanaSend  ? 'Solana address…'  :
               isBitcoinSend ? 'Bitcoin address…' :
               isCosmosSend  ? 'cosmos1…'         :
-              isEvmSend     ? (evmChainId === LITHO_MAINNET_CHAIN_ID ? 'litho1… or 0x…' : `${evmChain?.name ?? 'EVM'} address (0x…)`) :
+              // A Lithic token is a Lithosphere asset and asks for the
+              // Lithosphere form only — the 0x form is hidden for it
+              // (client 2026-12-17). Hidden, not refused: both forms are the
+              // same account and a pasted 0x still sends.
+              isEvmSend     ? (evmChainId === LITHO_MAINNET_CHAIN_ID ? (lithicToken ? 'litho1…' : 'litho1… or 0x…') : `${evmChain?.name ?? 'EVM'} address (0x…)`) :
               'litho1… or 0x…'
             }
             value={to}
@@ -1595,7 +1599,7 @@ export function ReceiveModal({ onClose, initialAsset }: { onClose: () => void; i
   // The specific asset being received (shown on the QR screen). The address
   // itself is per-network, but SafePal-style we show the chosen asset's
   // name + logo + a coin-specific warning.
-  const [activeAsset, setActiveAsset] = useState<{ sym: string; name: string } | null>(null);
+  const [activeAsset, setActiveAsset] = useState<{ sym: string; name: string; lithic?: boolean } | null>(null);
   const [search, setSearch] = useState('');
   const [qrSvg, setQrSvg]   = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -1732,7 +1736,10 @@ export function ReceiveModal({ onClose, initialAsset }: { onClose: () => void; i
          there. LAX is named explicitly because it is in no ERC-20 catalog:
          it lives behind the gateway, so without this line the one asset the
          ecosystem is built around could not be chosen on Receive. */
-      const out = [{ sym: 'LITHO', name: 'Lithosphere' }, { sym: 'LAX', name: 'Lithosphere Algorithmic' }];
+      // `lithic` is flagged, not matched by symbol: a user-added ERC-20 could
+      // also be called "LAX", and only this one is the gateway-read token.
+      const out: Array<{ sym: string; name: string; lithic?: boolean }> =
+        [{ sym: 'LITHO', name: 'Lithosphere' }, { sym: 'LAX', name: 'Lithosphere Algorithmic', lithic: true }];
       const seen = new Set(out.map(a => a.sym.toUpperCase()));
       for (const t of allTokensForChain(9005)) {
         if (seen.has(t.symbol.toUpperCase())) continue;
@@ -1772,9 +1779,17 @@ export function ReceiveModal({ onClose, initialAsset }: { onClose: () => void; i
      toString(svg) returns an inline SVG ~1KB; we drop it into the DOM
      via dangerouslySetInnerHTML. The string is wallet-derived addresses,
      not user input, so injection risk is nil. */
+  /* A Lithic token is a Lithosphere-native asset and is shown with the
+     Lithosphere address only — no 0x form and no way to switch to one
+     (client 2026-12-17). Both forms are the same account, so this hides a
+     format rather than withholding an address. Gating the value as well as
+     the button means a toggle left on by another asset cannot leak the 0x
+     form onto this one. */
+  const altAllowed = !!active?.altAddress && !activeAsset?.lithic;
+
   useEffect(() => {
     if (view !== 'qr' || !active) { setQrSvg(null); return; }
-    const target = active.altAddress && showAlt ? active.altAddress : active.address;
+    const target = altAllowed && showAlt ? active.altAddress! : active.address;
     let cancelled = false;
     QRCode.toString(target, {
       type:    'svg',
@@ -1788,7 +1803,7 @@ export function ReceiveModal({ onClose, initialAsset }: { onClose: () => void; i
     }).then(svg => { if (!cancelled) setQrSvg(svg); })
       .catch(() => { if (!cancelled) setQrSvg(null); });
     return () => { cancelled = true; };
-  }, [view, active, showAlt]);
+  }, [view, active, showAlt, altAllowed]);
 
   // Reset the dual-format toggle when the active network changes, so
   // each network's QR view opens on its primary format.
@@ -1804,7 +1819,7 @@ export function ReceiveModal({ onClose, initialAsset }: { onClose: () => void; i
 
   /* ─── QR sub-view ───────────────────────────────────────────────────── */
   if (view === 'qr' && active) {
-    const displayedAddress = active.altAddress && showAlt ? active.altAddress : active.address;
+    const displayedAddress = altAllowed && showAlt ? active.altAddress! : active.address;
     // Show the ASSET being received (name + logo); the network is the subtitle.
     const asset = activeAsset ?? { sym: active.symbol, name: active.name };
     return (
@@ -1832,7 +1847,7 @@ export function ReceiveModal({ onClose, initialAsset }: { onClose: () => void; i
             </div>
 
             {/* Showing the secondary form — say which one it is. */}
-            {active.altAddress && showAlt && (
+            {altAllowed && showAlt && (
               <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
                 {active.altLabel ?? 'Alternate address'} · same account
               </div>
@@ -1878,7 +1893,7 @@ export function ReceiveModal({ onClose, initialAsset }: { onClose: () => void; i
             {/* The 0x form only as a small secondary link, for apps that take
                 nothing else — litho1… is the default and what's shared
                 (client 2026-10-15: "make litho1 format the preferred standard"). */}
-            {active.altAddress && (
+            {altAllowed && (
               <button
                 type="button"
                 onClick={() => setShowAlt(v => !v)}
