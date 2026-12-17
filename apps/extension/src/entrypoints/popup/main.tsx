@@ -4224,6 +4224,16 @@ function SendModal({ onClose, initialChain, initialCoin, initialChainId, initial
   useEffect(() => {
     if (evmChainId != null) setTo(v => recipientForChain(v, evmChainId));
   }, [evmChainId]);
+  /* What the recipient field advertises. A Lithic token is a Lithosphere
+     asset and asks for the Lithosphere form only — the 0x form is hidden
+     for it (client 2026-12-17). Hidden, not refused: the two forms are the
+     same account, the transfer is built from the 0x form either way, and a
+     pasted 0x still sends, so nobody's saved address stops working. */
+  const recipientPlaceholder =
+    evmChainId != null && evmChainId !== LITHO_MAINNET_ID ? '0x… or name.litho'
+    : coin?.nativeTarget ? 'litho1… or name.litho'
+    : EXT_CHAIN_META[chain].placeholder;
+
   // Known-bad recipients are flagged as soon as they're entered, in either form.
   const toEvm = chain === 'evm' ? resolveToEvm(to.trim()) : null;
   const recipientWarning = toEvm ? checkRecipient(toEvm) : null;
@@ -4366,7 +4376,7 @@ function SendModal({ onClose, initialChain, initialCoin, initialChainId, initial
         )}
 
         <label className="field-label" style={{ marginTop: 14 }}>RECIPIENT</label>
-        <input className="field" placeholder={evmChainId != null && evmChainId !== LITHO_MAINNET_ID ? '0x… or name.litho' : EXT_CHAIN_META[chain].placeholder} value={to} onChange={e => setTo(e.target.value)}/>
+        <input className="field" placeholder={recipientPlaceholder} value={to} onChange={e => setTo(e.target.value)}/>
         {recipientWarning && (
           <div role="alert" style={{ fontSize: 14, color: '#dc2626', marginTop: 4, fontWeight: 600 }}>{recipientWarning}</div>
         )}
@@ -4444,15 +4454,17 @@ function extReceiveNetworks(): ExtReceiveNetwork[] {
  *  This list used to be hard-coded and named Makalu's tokens (LitBTC, JOT,
  *  COLLE, IMAGE, MUSA) under Lithosphere, so a user was offered testnet
  *  assets whether or not they had that network. */
-function extAssetsFor(net: ExtReceiveNetwork): Array<{ sym: string; name: string }> {
+function extAssetsFor(net: ExtReceiveNetwork): Array<{ sym: string; name: string; lithic?: boolean }> {
   if (net.kind === 'btc')  return [{ sym: 'BTC',  name: 'Bitcoin' }];
   if (net.kind === 'sol')  return [{ sym: 'SOL',  name: 'Solana' }];
   if (net.kind === 'atom') return [{ sym: 'ATOM', name: 'Cosmos Hub' }];
   const chain = allEvmChains().find((c) => c.chainId === net.chainId);
-  const out: Array<{ sym: string; name: string }> = chain
+  const out: Array<{ sym: string; name: string; lithic?: boolean }> = chain
     ? [{ sym: chain.nativeSymbol, name: chain.nativeName }]
     : [{ sym: net.sym, name: net.name }];
-  if (net.chainId === LITHO_MAINNET_ID) out.push({ sym: 'LAX', name: 'Lithosphere Algorithmic' });
+  // Flagged, not matched by symbol: a user-added ERC-20 could also be called
+  // "LAX", and only this one is the gateway-read Lithic token.
+  if (net.chainId === LITHO_MAINNET_ID) out.push({ sym: 'LAX', name: 'Lithosphere Algorithmic', lithic: true });
   const seen = new Set(out.map((a) => a.sym.toUpperCase()));
   for (const t of allTokensForChain(net.chainId ?? 0)) {
     const sym = t.symbol.toUpperCase();
@@ -4491,7 +4503,7 @@ function ReceiveModal({ onClose, address, initialAsset }: {
   /** Lithosphere mainnet shows litho1… first, with 0x as the alternate. */
   const isLitho = net.chainId === LITHO_MAINNET_ID;
   const [step, setStep]   = useState<'network' | 'asset' | 'qr'>(seeded ? 'qr' : 'network');
-  const [asset, setAsset] = useState<{ sym: string; name: string } | null>(seeded?.asset ?? null);
+  const [asset, setAsset] = useState<{ sym: string; name: string; lithic?: boolean } | null>(seeded?.asset ?? null);
   const [copied, setCopied]   = useState(false);
   const [showAlt, setShowAlt] = useState(false);
   const [btcAddr,  setBtcAddr]  = useState('');
@@ -4504,6 +4516,16 @@ function ReceiveModal({ onClose, address, initialAsset }: {
     if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return '';
     try { return evmToLitho(address); } catch { return ''; }
   }, [address]);
+
+  /* A Lithic token is a Lithosphere-native asset and is shown with the
+     Lithosphere address only: no 0x form, and no way to switch to one
+     (client 2026-12-17). The two forms are the same account, so this hides
+     a format rather than withholding an address. */
+  const showEvmOption = isLitho && !!lithoAddr && !asset?.lithic;
+  useEffect(() => {
+    // Switch assets while the 0x form is on screen and it must not stay.
+    if (!showEvmOption && showAlt) setShowAlt(false);
+  }, [showEvmOption, showAlt]);
 
   // Lazy chain-address derivation — only run when the tab is opened.
   useEffect(() => {
@@ -4669,7 +4691,7 @@ function ReceiveModal({ onClose, address, initialAsset }: {
             Balance: {chainBalance}
           </div>
         )}
-        {isLitho && lithoAddr && showAlt && (
+        {showEvmOption && showAlt && (
           <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)', marginTop: 8 }}>EVM address</div>
         )}
         <div className="addr-box" style={{ wordBreak: 'break-all', marginTop: 8, fontSize: 13 }}>
@@ -4677,8 +4699,9 @@ function ReceiveModal({ onClose, address, initialAsset }: {
         </div>
         <button className="btn-primary" onClick={copy} disabled={!displayed}>{copied ? '✓ Copied' : 'Copy address'}</button>
         {/* Lithosphere: litho1… is the address (client 2026-10-15: "make litho1
-            first class"); the 0x form is only a secondary option. */}
-        {isLitho && lithoAddr && (
+            first class"); the 0x form is only a secondary option, and for a
+            Lithic token it is not offered at all (client 2026-12-17). */}
+        {showEvmOption && (
           <button type="button" onClick={() => { setShowAlt(v => !v); setCopied(false); }} style={{
             background: 'transparent', border: 'none', cursor: 'pointer', padding: '6px 2px 0',
             fontSize: 14, fontWeight: 600, color: 'var(--text-muted)', textDecoration: 'underline',
