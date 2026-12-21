@@ -30,7 +30,7 @@ import {
 import {
   persistSessionKey, loadPersistedSessionKey, clearPersistedSessionKey,
   getSessionDuration, setSessionDuration, sessionDurationMinutes, onSessionDurationChanged,
-  SESSION_DURATION_OPTIONS, type SessionDuration,
+  SESSION_DURATION_OPTIONS, onSessionKeyInvalid, type SessionDuration,
 } from './session-store';
 import {
   usePortfolio, PortfolioContext, usePortfolioCtx, formatUsd, type DisplayTx,
@@ -6466,6 +6466,19 @@ function App() {
     });
   };
 
+  /** Drop everything this document holds. Does NOT touch shared storage, so
+   *  it is safe to run in response to another surface having locked. */
+  const lockThisView = () => {
+    setUnlocked(false);
+    setSeed([]);
+    setActiveWalletId('');
+    setWalletsOpen(false);
+    setAddStart(null);
+    clearSessionKey();
+    void import('./offscreen-sign').then(({ lockSigner }) => lockSigner()).catch(() => { /* offscreen not ready yet */ });
+    void forgetQuanttSession().catch(() => { /* nothing to forget */ });
+  };
+
   const lock = () => {
     setUnlocked(false);
     setSeed([]);
@@ -6491,7 +6504,13 @@ function App() {
     void getSessionDuration().then((d) => { idleMinutes.current = sessionDurationMinutes(d); }).catch(() => {});
     const offPref = onSessionDurationChanged((d) => { idleMinutes.current = sessionDurationMinutes(d); });
     const stop = startIdleLock({ minutes: () => idleMinutes.current, onLock: lock, target: window, doc: document });
-    return () => { offPref(); stop(); };
+    /* The popup and the docked panel can both be open. Whichever locks
+       first clears the shared key; this is how the other one finds out,
+       and it covers the key simply running out too. lockThisView, not
+       lock: the storage write already happened, and writing back would
+       have the two surfaces locking each other in turn. */
+    const stopWatch = onSessionKeyInvalid(lockThisView);
+    return () => { offPref(); stop(); stopWatch(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- lock only calls stable setters
   }, [unlocked]);
   const onComplete = (s: string[]) => {
