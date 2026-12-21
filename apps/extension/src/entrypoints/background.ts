@@ -453,6 +453,45 @@ async function broadcastEvent(event: string, ...args: unknown[]): Promise<void> 
 /* ─── Wiring ────────────────────────────────────────────────────────── */
 
 export default defineBackground(() => {
+
+/* ── Side-panel mode ───────────────────────────────────────────────────
+ *
+ * The toolbar icon has a default_popup, and Chrome always opens that popup
+ * on a click — action.onClicked never fires while one is set. So with the
+ * side panel already docked, clicking the icon opened a SECOND, independent
+ * wallet beside it rather than focusing or closing the panel.
+ *
+ * Clearing the popup at runtime hands the click to Chrome's own side-panel
+ * behaviour, which opens AND closes the panel — the toggle MetaMask has.
+ * Both calls are reversible, so the mode is a preference rather than a
+ * one-way door: opening the panel turns it on, Settings turns it back off.
+ *
+ * The pref lives in storage.local because it has to be re-applied on every
+ * service-worker start; setPopup and setPanelBehavior do not survive one. */
+const SIDE_PANEL_MODE_KEY = 'thanos.sidepanel_mode';
+
+async function applySidePanelMode(on: boolean): Promise<void> {
+  const action = (globalThis as unknown as {
+    chrome?: {
+      action?: { setPopup: (o: { popup: string }) => Promise<void> };
+      sidePanel?: { setPanelBehavior: (o: { openPanelOnActionClick: boolean }) => Promise<void> };
+    };
+  }).chrome;
+  // Firefox and Safari have no sidePanel API: leave the popup alone there.
+  if (!action?.sidePanel?.setPanelBehavior || !action.action?.setPopup) return;
+  await action.action.setPopup({ popup: on ? '' : 'popup.html' });
+  await action.sidePanel.setPanelBehavior({ openPanelOnActionClick: on });
+}
+
+/** Re-apply the stored mode. Runs on every worker start, not just install. */
+async function restoreSidePanelMode(): Promise<void> {
+  try {
+    const stored = await browser.storage.local.get(SIDE_PANEL_MODE_KEY);
+    await applySidePanelMode(stored?.[SIDE_PANEL_MODE_KEY] === true);
+  } catch { /* an unsupported browser, or storage unavailable: keep the popup */ }
+}
+void restoreSidePanelMode();
+
   browser.runtime.onInstalled.addListener(() => {
     console.log('Thanos Wallet extension installed');
     void ensureOffscreen();
@@ -622,6 +661,21 @@ export default defineBackground(() => {
       sendResponse({ ok: true });
       return false;
     }
+    /* The popup/side panel asking for side-panel mode. Gated on an
+       extension sender: this changes what the toolbar icon does, and a
+       content script is a web page's reach into this handler. */
+    const panelMsg = m as { type?: string; on?: boolean };
+    if (panelMsg.type === 'thanos-sidepanel-mode' && typeof panelMsg.on === 'boolean') {
+      if (!isExtensionSender(sender)) { sendResponse({ ok: false }); return false; }
+      const on = panelMsg.on;
+      void (async () => {
+        await browser.storage.local.set({ [SIDE_PANEL_MODE_KEY]: on });
+        await applySidePanelMode(on);
+      })();
+      sendResponse({ ok: true });
+      return false;
+    }
+
     if (m?.type === 'thanos-lock') {
       browser.storage.local.set({ active_address: null });
       broadcastEvent('accountsChanged', []);
