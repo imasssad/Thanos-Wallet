@@ -44,6 +44,16 @@ export const BUNDLED_ICONS: Record<string, string> = {
   avax:   '/images/tokens/avax.png',   // Avalanche C-Chain
   // Wrapped forms wear the underlying coin's mark, the same way litbtc does
   // above. Both trade on Ignite and had nothing but a letter tile before.
+  // Fetched from trustwallet/assets (2026-12-21), each the asset's own brand
+  // mark. Only symbols whose identity is unambiguous: Ignite's /v1/assets,
+  // which would say what every ticker actually is, is region-checked and
+  // unreadable from here, so ONE, HEX, ZETA and RLUSD are deliberately left
+  // on their letter tiles rather than guessed at.
+  ada:    '/images/tokens/ada.png',
+  dai:    '/images/tokens/dai.png',
+  kava:   '/images/tokens/kava.png',
+  zec:    '/images/tokens/zec.png',
+  zil:    '/images/tokens/zil.png',
   weth:   '/images/tokens/eth.png',
   wbnb:   '/images/tokens/bnb.png',
 };
