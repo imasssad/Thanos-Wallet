@@ -50,6 +50,16 @@ const BUNDLED: Record<string, ImageSourcePropType> = {
   avax:   require('../assets/images/tokens/avax.png'),
   // Wrapped forms wear the underlying coin's mark, as litbtc does above.
   // Both trade on Ignite and had nothing but a letter tile before.
+  // Fetched from trustwallet/assets (2026-12-21), each the asset's own brand
+  // mark. Only symbols whose identity is unambiguous: Ignite's /v1/assets,
+  // which would say what every ticker actually is, is region-checked and
+  // unreadable from here, so ONE, HEX, ZETA and RLUSD are deliberately left
+  // on their letter tiles rather than guessed at.
+  ada:    require('../assets/images/tokens/ada.png'),
+  dai:    require('../assets/images/tokens/dai.png'),
+  kava:   require('../assets/images/tokens/kava.png'),
+  zec:    require('../assets/images/tokens/zec.png'),
+  zil:    require('../assets/images/tokens/zil.png'),
   weth:   require('../assets/images/tokens/eth.png'),
   wbnb:   require('../assets/images/tokens/bnb.png'),
   pol:    require('../assets/images/tokens/pol.png'),
