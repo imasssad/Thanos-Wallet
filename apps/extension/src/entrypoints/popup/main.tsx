@@ -145,14 +145,28 @@ function openFullscreen(): void {
  *  sidePanel.open() must run inside the click's own user-gesture window
  *  (no `await` before it), and needs a windowId — chrome.windows.getCurrent()
  *  works without a declared permission, same as the tabs.create() note above. */
+/** Ask the worker to put the toolbar icon into (or out of) side-panel mode.
+ *  Fire-and-forget: the panel still opens if the worker is slow to answer,
+ *  and a browser without the API answers nothing and keeps its popup. */
+function setSidePanelMode(on: boolean): void {
+  try {
+    void browser.runtime.sendMessage({ type: 'thanos-sidepanel-mode', on }).catch(() => {});
+  } catch { /* no runtime (tests, a stripped build) */ }
+}
+
 function openSidePanelOrFullscreen(): void {
   const sidePanel = (globalThis as unknown as { chrome?: { sidePanel?: { open: (o: { windowId: number }) => Promise<void> }; windows?: { getCurrent: (cb: (w: { id?: number }) => void) => void } } }).chrome?.sidePanel;
   const windowsApi = (globalThis as unknown as { chrome?: { windows?: { getCurrent: (cb: (w: { id?: number }) => void) => void } } }).chrome?.windows;
   if (sidePanel && windowsApi) {
     try {
       windowsApi.getCurrent((w) => {
-        if (w?.id != null) void sidePanel.open({ windowId: w.id }).catch(() => openFullscreen());
-        else openFullscreen();
+        if (w?.id != null) {
+          void sidePanel.open({ windowId: w.id })
+            // Only once the panel is really open: a refusal must not leave
+            // the icon pointing at a panel the user never got.
+            .then(() => setSidePanelMode(true))
+            .catch(() => openFullscreen());
+        } else openFullscreen();
       });
       if (!IS_EXPANDED && !IS_SIDEPANEL) { try { window.close(); } catch { /* not a popup context */ } }
       return;
@@ -3373,6 +3387,9 @@ function SettingsScreen({
   // the shared sdk-core fx engine (falls back to USD if a rate is missing).
   const [fiat, setFiat] = useState<DisplayCurrency>(getDisplayCurrency());
   const [copiedAddr, setCopiedAddr] = useState(false);
+  /** Set once the user turns side-panel mode off from inside the panel, so
+   *  the row confirms it rather than silently staying put. */
+  const [panelModeOff, setPanelModeOff] = useState(false);
   const copyAddr = async () => {
     if (!address) return;
     try { await navigator.clipboard.writeText(address); } catch { /* clipboard blocked */ }
@@ -3469,6 +3486,21 @@ function SettingsScreen({
               <div className="set-sub">Dock the wallet to the side of your browser</div>
             </div>
             <ChevronRight size={15} color="var(--text-muted)"/>
+          </button>
+        )}
+        {/* The way back. Once the icon opens the panel there is no popup to
+            find this in, so it has to live in the panel's own Settings. */}
+        {IS_SIDEPANEL && (
+          <button className="set-row" onClick={() => { setSidePanelMode(false); setPanelModeOff(true); }} style={{ width: '100%', background: 'none', border: 'none', textAlign: 'left', cursor: 'pointer' }}>
+            <div className="set-icon"><Maximize2 size={15}/></div>
+            <div style={{ flex: 1 }}>
+              <div className="set-label">{panelModeOff ? 'Toolbar icon opens the popup' : 'Stop opening in the side panel'}</div>
+              <div className="set-sub">
+                {panelModeOff
+                  ? 'This panel stays open until you close it.'
+                  : 'The toolbar icon opens this panel. Switch it back to the small popup.'}
+              </div>
+            </div>
           </button>
         )}
       </div>
