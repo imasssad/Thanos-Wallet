@@ -129,6 +129,52 @@ export async function loadPersistedSessionKey(): Promise<Uint8Array | null> {
   } catch { return null; }
 }
 
+/**
+ * Calls back when the session key stops being valid for anyone — cleared by
+ * another surface, or run out.
+ *
+ * Both surfaces can be open at once now that the toolbar icon docks the
+ * panel, and each held its own copy of the seed in memory. Locking in one
+ * cleared this record, but the other kept rendering an unlocked wallet and
+ * would still sign — so "Lock wallet" did not lock the wallet. Expiry had
+ * the same hole: the window was only ever checked as a document opened.
+ *
+ * The storage event covers an explicit lock from elsewhere. Expiry fires no
+ * event, so the deadline is also polled; the interval is coarse because the
+ * check is a clock comparison against a record already in hand.
+ */
+export function onSessionKeyInvalid(cb: () => void): () => void {
+  let stopped = false;
+  const fire = () => { if (!stopped) { stopped = true; cb(); } };
+
+  const listener = (changes: Record<string, { newValue?: unknown }>, area: string) => {
+    if (area !== 'session' || !(KEY_SESSION in changes)) return;
+    if (changes[KEY_SESSION]?.newValue == null) fire();
+  };
+  // The GLOBAL storage.onChanged, filtered by area — storage.session has its
+  // own onChanged in Chrome, but the webextension-polyfill does not wrap it,
+  // so attaching there silently bound nothing and only the poll fired.
+  try { browser.storage.onChanged.addListener(listener as never); }
+  catch { /* older browser: the poll below still covers expiry */ }
+
+  const timer = setInterval(() => {
+    void (async () => {
+      try {
+        const s = await browser.storage.session.get(KEY_SESSION);
+        const rec = (s as Record<string, unknown>)[KEY_SESSION] as KeyRecord | undefined;
+        // Gone, or past its deadline: either way this document must not stay open.
+        if (!rec?.keyHex || (rec.expiresAt != null && Date.now() > rec.expiresAt)) fire();
+      } catch { /* leave the session alone if storage cannot be read */ }
+    })();
+  }, 15_000);
+
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    try { browser.storage.onChanged.removeListener(listener as never); } catch { /* ignore */ }
+  };
+}
+
 export async function clearPersistedSessionKey(): Promise<void> {
   try { await browser.storage.session.remove(KEY_SESSION); } catch { /* ignore */ }
   await purgeLegacyDiskKey();
