@@ -274,6 +274,38 @@ and the override `node-forge@<=1.4.0: ^1.4.1` now pins to it directly.
 - **Mitigation:** none needed beyond keeping it out of runtime code. When a
   patched braces ships, add an override and drop this entry.
 
+### `plist <5.0.1` — uncontrolled recursion in the binary property-list parser ([GHSA-rwwr-mcmf-whxp](https://github.com/advisories/GHSA-rwwr-mcmf-whxp))
+
+Published 2026-12-21, accepted 2026-12-22 after it turned main's audit red.
+CWE-674, CVSS 7.5 (`AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H`) — availability
+only: a binary plist nested deeply enough exhausts the parser's stack. No
+confidentiality or integrity impact. Resolved version here is 3.1.1.
+
+- **Fixed only in plist 5.0.1**, two majors past every consumer's declared
+  range. `simple-plist@1.3.1` asks for `plist: ^3.0.5`, and it is the only
+  thing `xcode@3.0.1` — and so `@expo/config-plugins@9.0.17` — resolves.
+  There is no 3.x backport: npm's `plist` goes 3.1.1 → 4.0.0, and the
+  patch landed in 5.0.1 (6.0.1 is latest). An override to `>=5.0.1` would
+  force all 826 paths two majors up, onto the code that writes `Info.plist`
+  during the Expo iOS prebuild — which neither CI nor the test suite
+  exercises, and which this repo cannot verify without a macOS build.
+  Revisit when `simple-plist` widens its range.
+- **Where it's used:** iOS build tooling, on every audited path —
+  `@expo/cli` → `@expo/config(-plugins)` → `xcode` → `simple-plist` →
+  `plist`, reached as an optional Expo peer of `@trezor/connect-web` →
+  `@trezor/env-utils` → `expo-constants` from `packages/sdk-core`,
+  `packages/multisig` and `apps/desktop`. (`apps/mobile` depends on `expo`
+  directly, but it sits outside the pnpm workspace, so this gate never
+  resolves it.)
+- **Exploit surface:** none in shipped code. No workspace source imports
+  `plist` or `simple-plist` (checked 2026-12-22), and Metro does not bundle
+  `@expo/cli` into the app — the wallet has no code path that parses a
+  property list at all, let alone one an attacker supplies. The plists
+  these tools read are the repository's own project files, at build time,
+  on a build machine.
+- **Mitigation:** none needed beyond keeping it out of runtime code. Drop
+  this entry if a `plist@3.x` backport ships or the consumers move up.
+
 ### `zod` 3.25.76 — memory exhaustion in v4's array decoder ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5))
 
 - **Why the override pattern doesn't apply:** `services/api` and
