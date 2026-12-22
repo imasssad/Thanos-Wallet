@@ -6195,11 +6195,37 @@ const MOBILE_CROSS_CHAINS: Array<{ id: string; name: string; sym: string; tokens
   { id: 'lithosphere', name: 'Lithosphere', sym: 'LITHO', tokens: ['LITHO'] },
 ];
 
-/** Network picker for the Cross-chain swap — a themed bottom sheet with a
- *  real per-network icon per row (same Avatar + networkIconSource pattern
- *  as the Receive flow's Select-network step), replacing the plain-text
- *  Alert.alert list. */
-function NetworkPickerSheet({ onSelect, onClose }: { onSelect: (id: string) => void; onClose: () => void }) {
+/** One row of an {@link OptionSheet}. */
+type SheetOption = {
+  /** The row itself — an asset symbol, a network, a currency. */
+  label: string;
+  /** A second line under it, for anything that qualifies the row. */
+  note?: string;
+  /** Draws an Avatar when set. `icon` overrides the symbol's own mark, for
+   *  rows whose symbol doesn't identify them (Base/Arbitrum are both ETH). */
+  sym?: string;
+  icon?: ImageSourcePropType;
+  /** Ticks the row rather than drawing a chevron. */
+  selected?: boolean;
+  onPress: () => void;
+};
+
+type SheetConfig = { title: string; note?: string; options: SheetOption[] };
+
+/**
+ * The app's list chooser: a bottom sheet with a close button, a backdrop
+ * that dismisses it, and room for every option.
+ *
+ * It exists because Alert.alert cannot do this on Android. RN's Alert.js
+ * keeps `buttons.slice(0, 3)` — an AlertDialog has three slots — and sends
+ * `cancelable: false` unless the caller passes options. A list of N assets
+ * therefore drew as its first three, with the trailing Cancel dropped and
+ * neither the back button nor a tap outside able to close it: the only way
+ * out was picking one of those three, and assets 4..N were unreachable.
+ * iOS lays all the buttons out itself, so each of these pickers was broken
+ * on Android alone.
+ */
+function OptionSheet({ title, note, options, onClose }: SheetConfig & { onClose: () => void }) {
   const C = useColors();
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -6208,22 +6234,71 @@ function NetworkPickerSheet({ onSelect, onClose }: { onSelect: (id: string) => v
           style={{ backgroundColor: C.bgCard, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 28, maxHeight: '72%' }}
           onPress={() => { /* swallow taps inside the sheet */ }}
         >
-          <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: C.borderSubtle, marginBottom: 14 }}/>
-          <Text style={{ color: C.textPrimary, fontSize: 17, fontWeight: '800', textAlign: 'center', marginBottom: 6 }}>Select network</Text>
-          <ScrollView>
-            {MOBILE_CROSS_CHAINS.map((c, i) => (
-              <Pressable key={c.id} onPress={() => onSelect(c.id)}
+          <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: C.borderSubtle, marginBottom: 10 }}/>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ width: 32 }}/>
+            <Text style={{ flex: 1, color: C.textPrimary, fontSize: 17, fontWeight: '800', textAlign: 'center' }}>{title}</Text>
+            <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close"
+              style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
+              <XIcon size={20} color={C.textMuted}/>
+            </Pressable>
+          </View>
+          {note ? <Text style={{ color: C.textMuted, fontSize: 12, lineHeight: 17, textAlign: 'center', marginTop: 2 }}>{note}</Text> : null}
+          <ScrollView style={{ marginTop: 6 }}>
+            {options.map((o, i) => (
+              <Pressable key={`${o.label}-${i}`} onPress={o.onPress} accessibilityRole="button" accessibilityLabel={o.label}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14,
-                         borderBottomWidth: i < MOBILE_CROSS_CHAINS.length - 1 ? 1 : 0, borderBottomColor: C.borderSubtle }}>
-                <Avatar symbol={c.sym} color={ASSET_COLORS[c.sym.toUpperCase()] ?? C.blue} size={36} icon={networkIconSource(c.id) ?? undefined}/>
-                <Text style={{ flex: 1, color: C.textPrimary, fontWeight: '700', fontSize: 15 }}>{c.name}</Text>
-                <ChevronRight size={18} color={C.textMuted}/>
+                         borderBottomWidth: i < options.length - 1 ? 1 : 0, borderBottomColor: C.borderSubtle }}>
+                {o.sym || o.icon
+                  ? <Avatar symbol={o.sym ?? ''} color={ASSET_COLORS[(o.sym ?? '').toUpperCase()] ?? C.blue} size={36} icon={o.icon}/>
+                  : null}
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: C.textPrimary, fontWeight: '700', fontSize: 15 }}>{o.label}</Text>
+                  {o.note ? <Text style={{ color: C.textMuted, fontSize: 12, marginTop: 2 }}>{o.note}</Text> : null}
+                </View>
+                {o.selected ? <Check size={18} color={C.blue}/> : <ChevronRight size={18} color={C.textMuted}/>}
               </Pressable>
             ))}
           </ScrollView>
         </Pressable>
       </Pressable>
     </Modal>
+  );
+}
+
+/** Opens an {@link OptionSheet} the way the Alert.alert calls it replaced
+ *  read: `openSheet({ title, options })` from an onPress, with `sheet`
+ *  rendered somewhere in the screen. Picking an option closes it. */
+function useOptionSheet(): { openSheet: (c: SheetConfig) => void; sheet: React.JSX.Element | null } {
+  const [cfg, setCfg] = useState<SheetConfig | null>(null);
+  const close = useCallback(() => setCfg(null), []);
+  const openSheet = useCallback((c: SheetConfig) => setCfg(c), []);
+  const sheet = cfg ? (
+    <OptionSheet
+      title={cfg.title}
+      note={cfg.note}
+      options={cfg.options.map(o => ({ ...o, onPress: () => { setCfg(null); o.onPress(); } }))}
+      onClose={close}
+    />
+  ) : null;
+  return { openSheet, sheet };
+}
+
+/** Network picker for the Cross-chain swap — the shared sheet with a real
+ *  per-network icon per row (same Avatar + networkIconSource pattern as the
+ *  Receive flow's Select-network step). */
+function NetworkPickerSheet({ onSelect, onClose }: { onSelect: (id: string) => void; onClose: () => void }) {
+  return (
+    <OptionSheet
+      title="Select network"
+      onClose={onClose}
+      options={MOBILE_CROSS_CHAINS.map(c => ({
+        label: c.name,
+        sym: c.sym,
+        icon: networkIconSource(c.id) ?? undefined,
+        onPress: () => onSelect(c.id),
+      }))}
+    />
   );
 }
 
@@ -6243,6 +6318,7 @@ function MobileCrossChainSwap({ bridge }: { bridge: boolean }) {
   const [prices, setPrices]   = useState<Record<string, number>>({});
   /** Which side the network sheet is picking for, or null when closed. */
   const [networkPickerFor, setNetworkPickerFor] = useState<'from' | 'to' | null>(null);
+  const { openSheet, sheet } = useOptionSheet();
 
   useEffect(() => { fetchEcosystemPrices().then(setPrices).catch(() => {}); }, []);
   useEffect(() => { if (!fromChain.tokens.includes(fromTok)) setFromTok(fromChain.tokens[0]); /* eslint-disable-next-line */ }, [fromId]);
@@ -6254,10 +6330,10 @@ function MobileCrossChainSwap({ bridge }: { bridge: boolean }) {
   const rate = price(fromTok) && price(toTok) ? price(fromTok) / price(toTok) : 0;
   const outv = rate * amtNum;
 
-  const pickTok = (tokens: string[], setter: (t: string) => void) => Alert.alert('Select asset', undefined, [
-    ...tokens.map(t => ({ text: t, onPress: () => setter(t) })),
-    { text: 'Cancel', style: 'cancel' as const },
-  ]);
+  const pickTok = (tokens: string[], current: string, setter: (t: string) => void) => openSheet({
+    title: 'Select asset',
+    options: tokens.map(t => ({ label: t, sym: t, selected: t === current, onPress: () => setter(t) })),
+  });
   const chip = { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const };
 
   return (
@@ -6271,7 +6347,7 @@ function MobileCrossChainSwap({ bridge }: { bridge: boolean }) {
         <Text style={{ color: C.textMuted }}>▾</Text>
       </Pressable>
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Pressable onPress={() => pickTok(fromChain.tokens, setFromTok)} style={[styles.input, chip, { flex: 0.5 }]}>
+        <Pressable onPress={() => pickTok(fromChain.tokens, fromTok, setFromTok)} style={[styles.input, chip, { flex: 0.5 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Avatar symbol={fromTok} color={ASSET_COLORS[fromTok.toUpperCase()] ?? C.blue} size={20}/>
             <Text style={{ color: C.textPrimary, fontWeight: '700' }}>{fromTok}</Text>
@@ -6294,7 +6370,7 @@ function MobileCrossChainSwap({ bridge }: { bridge: boolean }) {
         <Text style={{ color: C.textMuted }}>▾</Text>
       </Pressable>
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Pressable onPress={() => pickTok(toChain.tokens, setToTok)} style={[styles.input, chip, { flex: 0.5 }]}>
+        <Pressable onPress={() => pickTok(toChain.tokens, toTok, setToTok)} style={[styles.input, chip, { flex: 0.5 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Avatar symbol={toTok} color={ASSET_COLORS[toTok.toUpperCase()] ?? C.blue} size={20}/>
             <Text style={{ color: C.textPrimary, fontWeight: '700' }}>{toTok}</Text>
@@ -6336,6 +6412,7 @@ function MobileCrossChainSwap({ bridge }: { bridge: boolean }) {
           onClose={() => setNetworkPickerFor(null)}
         />
       )}
+      {sheet}
     </View>
   );
 }
@@ -6376,6 +6453,7 @@ function BridgeScreen({ goBack }: { goBack: () => void }) {
   const [err, setErr] = useState('');
   const [history, setHistory] = useState<MultXBridgeTransfer[]>([]);
   const running = useRef(false);
+  const { openSheet, sheet } = useOptionSheet();
 
   const refreshHistory = useCallback(() => {
     if (address) void bridge.history(address).then(setHistory);
@@ -6455,10 +6533,7 @@ function BridgeScreen({ goBack }: { goBack: () => void }) {
     }
   }
 
-  const pick = (title: string, items: Array<{ label: string; onPress: () => void }>) => Alert.alert(title, undefined, [
-    ...items.map((i) => ({ text: i.label, onPress: i.onPress })),
-    { text: 'Cancel', style: 'cancel' as const },
-  ]);
+  const pick = (title: string, items: SheetOption[]) => openSheet({ title, options: items });
   const row = { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const };
   const Picker = ({ label, value, onPress }: { label: string; value: string; onPress: () => void }) => (
     <>
@@ -6511,9 +6586,9 @@ function BridgeScreen({ goBack }: { goBack: () => void }) {
         </View>
       ) : (
         <View style={{ paddingHorizontal: 16, gap: 10 }}>
-          <Picker label="FROM" value={from?.name ?? '—'} onPress={() => pick('Bridge from', sources.map((id) => ({ label: multxChain(id).name, onPress: () => setSrc(id) })))}/>
-          <Picker label="TO" value={to?.name ?? '—'} onPress={() => pick('Bridge to', dests.map((id) => ({ label: multxChain(id).name, onPress: () => setDst(id) })))}/>
-          <Picker label="ASSET" value={option?.symbol ?? '—'} onPress={() => pick('Select asset', tokens.map((o) => ({ label: o.symbol, onPress: () => setSym(o.symbol) })))}/>
+          <Picker label="FROM" value={from?.name ?? '—'} onPress={() => pick('Bridge from', sources.map((id) => ({ label: multxChain(id).name, selected: id === src, onPress: () => setSrc(id) })))}/>
+          <Picker label="TO" value={to?.name ?? '—'} onPress={() => pick('Bridge to', dests.map((id) => ({ label: multxChain(id).name, selected: id === dst, onPress: () => setDst(id) })))}/>
+          <Picker label="ASSET" value={option?.symbol ?? '—'} onPress={() => pick('Select asset', tokens.map((o) => ({ label: o.symbol, sym: o.symbol, selected: o.symbol === option?.symbol, onPress: () => setSym(o.symbol) })))}/>
 
           <View style={row}>
             <Text style={[styles.fieldLabel, { marginBottom: 0 }]}>AMOUNT</Text>
@@ -6573,6 +6648,7 @@ function BridgeScreen({ goBack }: { goBack: () => void }) {
           {release && <Text style={{ color: C.textMuted, fontSize: 10 }}>MultX release {release.tag} · {release.commit.slice(0, 7)}</Text>}
         </View>
       )}
+      {sheet}
     </ScrollView>
   );
 }
@@ -6638,18 +6714,22 @@ function IgniteDepositPanel({ initialSymbol, marketChainId }: {
     setChainId(preferredDepositChain(rails, id => answerFor(id).ok, marketChainId));
   }, [rails, answerFor]);
 
-  const pickAsset = () => Alert.alert('Select asset', undefined, [
-    ...symbols.map(sym => ({ text: sym, onPress: () => setSymbol(sym) })),
-    { text: 'Cancel', style: 'cancel' as const },
-  ]);
+  const { openSheet, sheet } = useOptionSheet();
 
-  const pickChain = () => Alert.alert('Select network', undefined, [
-    ...rails.map(r => ({
-      text: `${r.chain}${answerFor(r.chainId).ok ? '' : ' — unavailable'}`,
+  const pickAsset = () => openSheet({
+    title: 'Select asset',
+    options: symbols.map(s => ({ label: s, sym: s, selected: s === symbol, onPress: () => setSymbol(s) })),
+  });
+
+  const pickChain = () => openSheet({
+    title: 'Select network',
+    options: rails.map(r => ({
+      label: r.chain,
+      note: answerFor(r.chainId).ok ? undefined : 'Unavailable',
+      selected: r.chainId === chainId,
       onPress: () => setChainId(r.chainId),
     })),
-    { text: 'Cancel', style: 'cancel' as const },
-  ]);
+  });
 
   const DepositRow = ({ label, value, mono }: { label: string; value: string; mono?: boolean }) => (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10, marginTop: 6 }}>
@@ -6858,6 +6938,7 @@ function IgniteDepositPanel({ initialSymbol, marketChainId }: {
           </View>
         </>
       )}
+      {sheet}
     </View>
   );
 }
@@ -7118,10 +7199,13 @@ function IgniteSwapPanel() {
   }, [toOptions]);
 
   /* The same asset chooser the cross-chain panel uses. */
-  const pick = (options: readonly string[], setter: (s: string) => void) => Alert.alert('Select asset', undefined, [
-    ...options.map(s => ({ text: s, onPress: () => setter(s) })),
-    { text: 'Cancel', style: 'cancel' as const },
-  ]);
+  const { openSheet, sheet } = useOptionSheet();
+  const pick = (choices: readonly string[], current: string, setter: (s: string) => void) => openSheet({
+    title: 'Select asset',
+    options: choices.map(s => ({
+      label: s, sym: s, selected: s.toUpperCase() === current.toUpperCase(), onPress: () => setter(s),
+    })),
+  });
 
   const Row = ({ label, value, muted }: { label: string; value: string; muted?: boolean }) => (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10, marginTop: 5 }}>
@@ -7136,7 +7220,7 @@ function IgniteSwapPanel() {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Asset: ${sym}`}
-      onPress={() => pick(options, onPick)}
+      onPress={() => pick(options, sym, onPick)}
       style={[styles.input, { flex: 0.45, paddingVertical: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }]}
     >
       <Avatar symbol={sym} color={ASSET_COLORS[sym.toUpperCase()] ?? C.blue} size={20}/>
@@ -7277,6 +7361,7 @@ function IgniteSwapPanel() {
           marketChainId={markets.find(m => m.symbol.toUpperCase() === (route?.tickerId ?? '').toUpperCase())?.chainId}
         />
       )}
+      {sheet}
     </View>
   );
 }
@@ -7874,14 +7959,21 @@ function SettingsScreen() {
   // Display currency — LIVE: the pick reformats every price in the app via
   // lib/fx (root-held state, so the whole tree re-renders on change).
   const fiat = useFiat();
-  const pickCurrency = () => Alert.alert('Display currency', 'Prices are converted from live USD rates.', [
-    ...FX_CURRENCY_OPTS.map(c => ({ text: `${c === fiat.code ? '✓ ' : ''}${c}`, onPress: () => fiat.set(c) })),
-    { text: 'Cancel', style: 'cancel' as const },
-  ]);
-  const pickLanguage = () => Alert.alert('Interface language', 'Full translations arrive in a later update.', [
-    ...LANGUAGE_OPTS.map(l => ({ text: `${l === language ? '✓ ' : ''}${l}`, onPress: () => { setLanguage(l); AsyncStorage.setItem(PREF_LANGUAGE, l).catch(() => {}); } })),
-    { text: 'Cancel', style: 'cancel' as const },
-  ]);
+  const { openSheet, sheet } = useOptionSheet();
+  const pickCurrency = () => openSheet({
+    title: 'Display currency',
+    note: 'Prices are converted from live USD rates.',
+    options: FX_CURRENCY_OPTS.map(c => ({ label: c, selected: c === fiat.code, onPress: () => fiat.set(c) })),
+  });
+  const pickLanguage = () => openSheet({
+    title: 'Interface language',
+    note: 'Full translations arrive in a later update.',
+    options: LANGUAGE_OPTS.map(l => ({
+      label: l,
+      selected: l === language,
+      onPress: () => { setLanguage(l); AsyncStorage.setItem(PREF_LANGUAGE, l).catch(() => {}); },
+    })),
+  });
 
   /* Biometric capability + enabled-state. Refreshes after the user
      toggles it so the row reflects reality. */
@@ -8241,6 +8333,7 @@ function SettingsScreen() {
       <AccountModal visible={acctOpen} onClose={() => setAcctOpen(false)}/>
       <NetworksVisibilityModal visible={networksOpen} onClose={() => setNetworksOpen(false)}/>
       <CustomAssetsModal visible={customAssetsOpen} onClose={() => setCustomAssetsOpen(false)}/>
+      {sheet}
     </ScrollView>
   );
 }
