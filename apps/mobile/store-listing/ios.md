@@ -113,6 +113,18 @@ https://thanos.fi/privacy is the canonical document.
 ## What's New in this version (release notes, 4,000 chars max)
 
 ```
+• LAX now carries a price and counts toward your total balance, and
+  opens the same detail screen as every other asset instead of a
+  separate read-only one.
+• A Lithosphere-native token asks for and shows only its litho1
+  address, so there is one address in front of you rather than two. A
+  0x address you have saved still works.
+• Degens in Discover is now two entries, Casino and Launch, each with
+  its own mark.
+• New marks for WETH, WBNB, ADA, DAI, KAVA, ZEC and ZIL, in place of
+  letter tiles.
+• Settings pickers — display currency and interface language — open as
+  a sheet that lists every option and closes when you tap outside.
 • LAX you receive now shows in Activity, with the amount and who sent
   it — not just a balance that went up on its own.
 • LAX can be chosen on Receive, and its own screen offers Send and
