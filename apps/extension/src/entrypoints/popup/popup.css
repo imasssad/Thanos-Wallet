@@ -1120,6 +1120,11 @@ html[data-sidepanel] #root {
 }
 .ws-add-acct:hover:not(:disabled) { background: var(--bg-hover); }
 .ws-add-acct:disabled { opacity: 0.5; cursor: not-allowed; }
+/* Stands where .ws-add-acct does once the wallet is at MAX_ACCOUNTS. */
+.ws-acct-full {
+  padding: 9px 18px; border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted); font-size: 13.5px; line-height: 1.4;
+}
 
 .ws-footer {
   display: flex; flex-direction: column; gap: 2px;

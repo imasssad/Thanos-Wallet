@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { dismissWelcome } from './helpers';
+import { createWallet, dismissWelcome } from './helpers';
 
 /**
  * Wallets & accounts — several wallets in one vault (lib/vault.ts).
@@ -112,5 +112,23 @@ test.describe('Wallets & accounts', () => {
     const again = await openWalletsPanel(page);
     await expect(again.getByRole('heading', { name: 'Created in Thanos' })).toBeVisible();
     await expect(again.getByRole('heading', { name: 'Imported · private key' })).toBeVisible();
+  });
+
+  /* A wallet holds MAX_ACCOUNTS (10). The control used to be rendered only
+     while under the cap, so at ten accounts it simply disappeared and the
+     wallet looked broken — reported from the extension, same code in all
+     four clients. The cap stands; what it owes the user is a reason. */
+  test('at ten accounts the Add-account control says why, instead of vanishing', async ({ page }) => {
+    await createWallet(page, PASSWORD);
+
+    for (let n = 2; n <= 10; n++) {
+      const panel = await openWalletsPanel(page);
+      await panel.getByRole('button', { name: 'Add an account to Wallet 1' }).click();
+      await expect(page.locator('.chip-name')).toHaveText(`Account ${n}`);
+    }
+
+    const panel = await openWalletsPanel(page);
+    await expect(panel.getByRole('button', { name: 'Add an account to Wallet 1' })).toHaveCount(0);
+    await expect(panel.getByText('A wallet holds up to 10 accounts.')).toBeVisible();
   });
 });

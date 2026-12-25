@@ -12174,7 +12174,7 @@ function App() {
 
         {/* "+ Add account" under every recovery-phrase wallet: the next
             derived account of THIS wallet, opened. A private key has one. */}
-        {!pk && info && info.count < MAX_ACCOUNTS && (
+        {!pk && info && (info.count < MAX_ACCOUNTS ? (
           <Pressable
             onPress={() => { setAcctSheetOpen(false); void addAccountIn(w.id); }}
             style={({ pressed }) => [{
@@ -12186,7 +12186,18 @@ function App() {
             <Plus size={16} color={colors.blue} strokeWidth={2.6}/>
             <Text style={{ color: colors.blue, fontSize: 13.5, fontWeight: '700' }}>Add account</Text>
           </Pressable>
-        )}
+        ) : (
+          /* At the cap the row used to disappear with nothing in its place,
+             which read as a bug. Say why, as the wallet limit does. */
+          <View style={{
+            paddingLeft: 22, paddingRight: 16, paddingVertical: 11,
+            borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderSubtle,
+          }}>
+            <Text style={{ color: colors.textMuted, fontSize: 12.5, lineHeight: 17 }}>
+              A wallet holds up to {MAX_ACCOUNTS} accounts.
+            </Text>
+          </View>
+        ))}
       </View>
     );
   };

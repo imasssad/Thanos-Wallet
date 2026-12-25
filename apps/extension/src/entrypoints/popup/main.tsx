@@ -5854,12 +5854,16 @@ function WalletsSheet({
 
         {/* Under every recovery-phrase wallet, open or not: its next derived
             account, opened. A private key has just the one. */}
-        {!pk && info.count < MAX_ACCOUNTS && (
+        {!pk && (info.count < MAX_ACCOUNTS ? (
           <button type="button" className="ws-add-acct" disabled={busy} onClick={() => onAddAccount(w.id)}
             aria-label={`Add an account to ${w.name}`}>
             <Plus size={14}/> Add account
           </button>
-        )}
+        ) : (
+          /* At the cap the control used to disappear with nothing in its
+             place, which read as a bug. Say why, as the wallet limit does. */
+          <div className="ws-acct-full" role="status">A wallet holds up to {MAX_ACCOUNTS} accounts.</div>
+        ))}
       </div>
     );
   };
