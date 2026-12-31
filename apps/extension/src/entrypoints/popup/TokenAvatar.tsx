@@ -16,6 +16,11 @@ export const BUNDLED_ICONS: Record<string, string> = {
   litho:  '/images/tokens/litho.png',
   jot:    '/images/tokens/jot.png',
   lax:    '/images/tokens/lax.png',
+  // DGN, the second Lithic token (native-lithic.ts). The mark is the Degens
+  // coin from the client's own Degens Launch artwork, confirmed by the client
+  // as DGN's; the Degens Casino wordmark beside it in the dapp pack is the
+  // venue's brand, not the token's, and is illegible at this size anyway.
+  dgn:    '/images/tokens/dgn.png',
   colle:  '/images/tokens/colle.png',
   image:  '/images/tokens/image.png',
   agii:   '/images/tokens/agii.png',

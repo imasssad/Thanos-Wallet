@@ -135,6 +135,28 @@ export const TOKENS: Token[] = [
     change24h: 0,
   },
   {
+    sym: 'DGN',
+    name: 'Degens',
+    // The second Lithic token on LITHO mainnet, and like LAX above it is not an
+    // ERC-20: no contract code at its address, read through the gateway. The
+    // explorer types it LEP100 exactly as it types every ERC-20 it carries, so
+    // the `runtime` field is what tells them apart — it says `lithic` for this
+    // and for LAX, and `evm` for everything else on the chain.
+    chain: 'Lithosphere',
+    address: null,
+    lithic: true,
+    nativeTarget: '0x4fD298618fBb1f58Ce80C5CaF2A0CD38F242bE46',
+    decimals: 18,
+    color: '#60c000',       // green — the dominant tone of the dgn.png coin
+    icon: '/images/tokens/dgn.png',
+    // No static price and none from Ignite either: the venue lists no DGN
+    // market, so this row carries a balance and no valuation rather than a
+    // number nobody quoted.
+    priceUsd: 0,
+    balance: '0',
+    change24h: 0,
+  },
+  {
     sym: 'COLLE',
     name: 'Colle AI',
     // Verified on Makalu by Litho infra 2026-06-10 (was truncated to 32 hex chars).

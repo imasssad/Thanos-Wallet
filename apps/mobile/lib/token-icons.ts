@@ -23,6 +23,11 @@ const BUNDLED: Record<string, ImageSourcePropType> = {
   litho:  require('../assets/images/tokens/litho.png'),
   jot:    require('../assets/images/tokens/jot.png'),
   lax:    require('../assets/images/tokens/lax.png'),
+  // DGN, the second Lithic token (native-lithic.ts). The mark is the Degens
+  // coin from the client's own Degens Launch artwork, confirmed by the client
+  // as DGN's; the Degens Casino wordmark beside it in the dapp pack is the
+  // venue's brand, not the token's, and is illegible at this size anyway.
+  dgn:    require('../assets/images/tokens/dgn.png'),
   colle:  require('../assets/images/tokens/colle.png'),
   image:  require('../assets/images/tokens/image.png'),
   agii:   require('../assets/images/tokens/agii.png'),
