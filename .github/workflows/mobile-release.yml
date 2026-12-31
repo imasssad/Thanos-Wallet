@@ -80,12 +80,18 @@ jobs:
           PLAY_SERVICE_ACCOUNT_BASE64: ${{ secrets.PLAY_SERVICE_ACCOUNT_BASE64 }}
           PLATFORM:                    ${{ inputs.platform || 'all' }}
         run: |
-          need=""
-          [ "$PLATFORM" = "android" ] || need="$need ASC_API_KEY_BASE64"
-          [ "$PLATFORM" = "ios" ]     || need="$need PLAY_SERVICE_ACCOUNT_BASE64"
-          for v in $need; do
-            [ -n "${!v}" ] || { echo "::error::secret $v is not set, but submit is on"; exit 1; }
-          done
+          # Only the Play JSON is REQUIRED: eas.json's submit.production.android
+          # reads it by path, while submit.production.ios names no key file at
+          # all -- iOS submission authenticates with the App Store Connect key
+          # held by the EAS credentials service. So a missing ASC_API_KEY_BASE64
+          # is a warning, not a failure; the .p8 is still written when the
+          # secret is set, for an eas.json that later points at it.
+          if [ "$PLATFORM" != "ios" ] && [ -z "$PLAY_SERVICE_ACCOUNT_BASE64" ]; then
+            echo "::error::secret PLAY_SERVICE_ACCOUNT_BASE64 is not set, but submit is on"
+            exit 1
+          fi
+          [ -n "$ASC_API_KEY_BASE64" ] || [ "$PLATFORM" = "android" ] \
+            || echo "::warning::ASC_API_KEY_BASE64 is not set; iOS submits with the EAS-stored App Store Connect key"
           mkdir -p credentials
           echo "$ASC_API_KEY_BASE64"          | base64 -d > credentials/asc-api-key.p8
           echo "$PLAY_SERVICE_ACCOUNT_BASE64" | base64 -d > credentials/play-service-account.json

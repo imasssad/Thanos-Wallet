@@ -1,0 +1,92 @@
+name: mobile-submit
+
+# Submits builds that ALREADY EXIST on EAS, without rebuilding them.
+#
+# mobile-release.yml builds and (optionally) submits in one run. When the
+# build succeeded but submission did not — a missing secret, a store-side
+# rejection, a track chosen wrongly — rebuilding to retry costs ~20 minutes
+# of EAS time and produces a byte-identical artifact. This submits
+# `--latest`: the most recent finished build per platform, the same ones
+# listed on the project's EAS dashboard.
+#
+# Trigger manually: gh workflow run mobile-submit.yml -f platform=android
+#
+# Required repository secrets:
+#   EXPO_TOKEN                   Expo access token (expo.dev -> Account ->
+#                                Access tokens). Lets eas-cli auth headless.
+#   PLAY_SERVICE_ACCOUNT_BASE64  base64 of the Play service-account JSON.
+#                                ANDROID ONLY -- eas.json's submit profile
+#                                reads it from the path written below.
+#
+# iOS needs no secret beyond EXPO_TOKEN: eas.json's submit.production.ios
+# carries appleId / ascAppId / appleTeamId, and the App Store Connect API
+# key lives in the EAS credentials service ("Using App Store Connect API
+# Key from EAS credentials service" in the build log), not in this repo.
+#
+# Where each submission lands, per eas.json submit.production:
+#   iOS      App Store Connect app 6738206983, as a build awaiting review
+#   Android  Play 'production' track with releaseStatus 'draft'
+# Neither reaches users until it is promoted in the respective console.
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Platform to submit (latest finished EAS build)'
+        type: choice
+        options: [all, ios, android]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-submit
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    name: eas submit --latest (${{ inputs.platform }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 20 }
+
+      - name: Install eas-cli
+        run: npm install -g eas-cli
+
+      # app.config.js is a dynamic config, so resolving the project (and its
+      # EAS projectId) evaluates JS -- the deps have to be installed even
+      # though nothing is compiled here. apps/mobile is deliberately not a
+      # pnpm workspace member and carries its own package-lock.json.
+      - name: Install deps
+        run: npm ci
+
+      # Validated before submitting, for the same reason the sibling workflow
+      # now validates: `base64 -d` on an unset secret writes an empty file and
+      # exits 0, so the gap would otherwise surface as eas-cli's "Cannot parse
+      # an empty JSON string" partway through.
+      - name: Restore the Play service account from secrets
+        if: ${{ inputs.platform != 'ios' }}
+        env:
+          PLAY_SERVICE_ACCOUNT_BASE64: ${{ secrets.PLAY_SERVICE_ACCOUNT_BASE64 }}
+        run: |
+          [ -n "$PLAY_SERVICE_ACCOUNT_BASE64" ] \
+            || { echo "::error::secret PLAY_SERVICE_ACCOUNT_BASE64 is not set"; exit 1; }
+          mkdir -p credentials
+          echo "$PLAY_SERVICE_ACCOUNT_BASE64" | base64 -d > credentials/play-service-account.json
+          node -e "const j=JSON.parse(require('fs').readFileSync('credentials/play-service-account.json','utf8'));if(j.type!=='service_account')throw new Error('not a service-account key, type='+j.type)" \
+            || { echo "::error::PLAY_SERVICE_ACCOUNT_BASE64 did not decode to a service-account JSON key"; exit 1; }
+
+      - name: Submit the latest EAS build
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          eas submit --platform "${{ inputs.platform }}" \
+            --profile production --latest --non-interactive
