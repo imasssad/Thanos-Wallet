@@ -31,6 +31,7 @@ import {
   encodeLval,
   encodeNativeCall,
   findLithicToken,
+  lithicTokenByTarget,
   knownLithicTokens,
   lithicGasLimit,
   lithicTransferCall,
@@ -103,6 +104,22 @@ describe('known tokens', () => {
     expect(knownLithicTokens(MAKALU_CHAIN_ID)).toEqual([]);
     expect(findLithicToken(MAKALU_CHAIN_ID, UNSHIPPED_MAKALU_LAX.nativeTarget)).toBeNull();
     expect(findLithicToken(LITHO_MAINNET_CHAIN_ID, UNSHIPPED_MAKALU_LAX.nativeTarget)).toBeNull();
+  });
+
+  it('resolves a token from its target alone, for the screens that hold nothing else', () => {
+    // A tapped asset row opens its detail screen with a native target and no
+    // symbol. That screen used to name LAX literally, so DGN arrived titled
+    // "Degens (LAX)" wearing LAX's mark. Each target must answer with its own
+    // token, in either case, and an unshipped one with nothing.
+    expect(lithicTokenByTarget(MAINNET_DGN.nativeTarget)).toBe(MAINNET_DGN);
+    expect(lithicTokenByTarget(MAINNET_DGN.nativeTarget.toLowerCase())).toBe(MAINNET_DGN);
+    expect(lithicTokenByTarget(MAINNET_LAX.nativeTarget)).toBe(MAINNET_LAX);
+    expect(lithicTokenByTarget(MAINNET_LAX.nativeTarget.toUpperCase().replace('0X', '0x'))).toBe(MAINNET_LAX);
+    expect(lithicTokenByTarget(UNSHIPPED_MAKALU_LAX.nativeTarget)).toBeNull();
+    expect(lithicTokenByTarget('0x' + '0'.repeat(40))).toBeNull();
+    // The two must never answer with each other — the whole point of the fix.
+    expect(lithicTokenByTarget(MAINNET_DGN.nativeTarget)!.symbol).toBe('DGN');
+    expect(lithicTokenByTarget(MAINNET_LAX.nativeTarget)!.symbol).toBe('LAX');
   });
 });
 

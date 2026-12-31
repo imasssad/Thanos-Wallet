@@ -217,3 +217,92 @@ describe('formatNativeAmount', () => {
     expect(formatNativeAmount('0', 18)).toBe('0');
   });
 });
+
+/* ── Transient-failure retries ───────────────────────────────────────────
+ *
+ * One balance read costs six RPC calls, so on a phone changing cell a single
+ * dropped request used to lose the whole row — the asset screen said
+ * "Couldn't read the balance: Network request failed" while the balance was
+ * fine. These pin which failures are worth trying again and which are not.
+ */
+
+/** Wraps a fake RPC so the first `failures` attempts fail the given way. */
+function flaky(failures: number, how: () => never | Promise<never> | ReturnType<NativeFetch>, inner = fakeRpc()) {
+  let attempts = 0;
+  const fetchImpl: NativeFetch = async (url, init) => {
+    attempts++;
+    if (attempts <= failures) return how() as ReturnType<NativeFetch>;
+    return inner.fetchImpl(url, init);
+  };
+  return { fetchImpl, attempts: () => attempts, inner };
+}
+
+const dropped = () => { const e = new TypeError('Network request failed'); throw e; };
+const aborted = () => { const e = new Error('The operation was aborted'); e.name = 'AbortError'; throw e; };
+const status = (code: number) => async () =>
+  ({ ok: false, status: code, json: async () => ({}) } as Awaited<ReturnType<NativeFetch>>);
+
+describe('a Lithic read survives a transient network failure', () => {
+  it('retries a dropped connection and returns the balance', async () => {
+    const rpc = flaky(1, dropped, fakeRpc({ balance: 42n * 10n ** 18n }));
+    const out = await readLithicBalance(HOLDER, MAKALU_LAX, { rpcUrl: RPC, fetchImpl: rpc.fetchImpl });
+    expect(out.balanceFormatted).toBe('42.0');
+    // 1 failed + 6 real calls: the failure cost one extra request, not a row.
+    expect(rpc.attempts()).toBe(7);
+  });
+
+  it('retries a timeout the same way', async () => {
+    const rpc = flaky(1, aborted, fakeRpc({ balance: 7n * 10n ** 18n }));
+    const out = await readLithicBalance(HOLDER, MAKALU_LAX, { rpcUrl: RPC, fetchImpl: rpc.fetchImpl });
+    expect(out.balanceFormatted).toBe('7.0');
+  });
+
+  it('retries 429 and 5xx, which mean "not now"', async () => {
+    for (const code of [429, 500, 503]) {
+      const rpc = flaky(1, status(code), fakeRpc({ balance: 1n * 10n ** 18n }));
+      const out = await readLithicBalance(HOLDER, MAKALU_LAX, { rpcUrl: RPC, fetchImpl: rpc.fetchImpl });
+      expect(out.balanceFormatted, `HTTP ${code} should be retried`).toBe('1.0');
+    }
+  });
+
+  it('does NOT retry a 4xx, whose answer would not change', async () => {
+    const rpc = flaky(1, status(400));
+    await expect(readLithicBalance(HOLDER, MAKALU_LAX, { rpcUrl: RPC, fetchImpl: rpc.fetchImpl }))
+      .rejects.toThrow(/HTTP 400/);
+    expect(rpc.attempts()).toBe(1);
+  });
+
+  it('does NOT retry an RPC-level error', async () => {
+    let attempts = 0;
+    const fetchImpl: NativeFetch = async (_url, init) => {
+      attempts++;
+      const { id: reqId } = JSON.parse(init.body) as { id: number };
+      return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: reqId, error: { code: -32000, message: 'execution reverted' } }) };
+    };
+    await expect(readLithicBalance(HOLDER, MAKALU_LAX, { rpcUrl: RPC, fetchImpl }))
+      .rejects.toThrow(/RPC rejected/);
+    expect(attempts).toBe(1);
+  });
+
+  it('gives up after the bounded number of tries rather than hanging on', async () => {
+    const rpc = flaky(99, dropped);
+    await expect(readLithicBalance(HOLDER, MAKALU_LAX, { rpcUrl: RPC, fetchImpl: rpc.fetchImpl }))
+      .rejects.toThrow(/Network request failed/);
+    // One attempt plus two retries — the first call never gets through.
+    expect(rpc.attempts()).toBe(3);
+  });
+
+  it('gives each attempt its own request id, so a late reply is not accepted', async () => {
+    const ids: number[] = [];
+    const inner = fakeRpc();
+    let attempts = 0;
+    const fetchImpl: NativeFetch = async (url, init) => {
+      ids.push((JSON.parse(init.body) as { id: number }).id);
+      if (++attempts === 1) return dropped();
+      return inner.fetchImpl(url, init);
+    };
+    await readLithicBalance(HOLDER, MAKALU_LAX, { rpcUrl: RPC, fetchImpl });
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});

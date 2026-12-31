@@ -110,7 +110,7 @@ import {
   readProtectedKey,
   type BiometricKind,
 } from './lib/biometric';
-import { LITHIC_ASSET_NOTE } from './lib/native-lithic';
+import { LITHIC_ASSET_NOTE, lithicTokenByTarget } from './lib/native-lithic';
 import { makeAddressQrSvg, parseScannedAddress } from './lib/qr';
 import { useScreenProtect } from './lib/screen-protect';
 import { initSentry, captureException } from './lib/sentry';
@@ -9239,7 +9239,7 @@ function tdChartSvg(prices: Array<[number, number]>, w: number, h: number, strok
  *  the same price, the same chart and the same rows, and the only thing
  *  said about it that is not said about ETH is the one line naming what it
  *  is. Pass `nativeTarget` to open it on a Lithic row. */
-function TokenDetailScreen({ sym, chainId, nativeTarget, goBack, onSend, onReceive, onSwap }: {
+function TokenDetailScreen({ sym: symProp, chainId, nativeTarget, goBack, onSend, onReceive, onSwap }: {
   sym: string; chainId?: number; nativeTarget?: string;
   goBack: () => void; onSend: () => void; onReceive: (chainId?: number) => void; onSwap: () => void;
 }) {
@@ -9259,9 +9259,17 @@ function TokenDetailScreen({ sym, chainId, nativeTarget, goBack, onSend, onRecei
   const coin = nativeTarget != null
     ? assets.find(a => a.nativeTarget === nativeTarget)
     : chainId != null
-      ? assets.find(a => !a.nativeTarget && a.sym.toLowerCase() === sym.toLowerCase() && a.chainId === chainId)
-      : assets.find(a => !a.nativeTarget && a.sym.toLowerCase() === sym.toLowerCase());
+      ? assets.find(a => !a.nativeTarget && a.sym.toLowerCase() === symProp.toLowerCase() && a.chainId === chainId)
+      : assets.find(a => !a.nativeTarget && a.sym.toLowerCase() === symProp.toLowerCase());
   const lithic = nativeTarget != null;
+  // The symbol comes from the row this screen resolved, never from the
+  // caller: a Lithic screen is opened by native target, and the symbol passed
+  // beside it used to be the literal 'LAX' — correct only while LAX was the
+  // only Lithic token. DGN then opened a screen headed "Degens (LAX)" wearing
+  // LAX's mark, with LAX's chart and LAX's market rows. Deriving it here keeps
+  // the title, the mark, the balance line, the history and market lookups and
+  // the activity filter all naming one asset.
+  const sym = lithic ? (coin?.sym ?? symProp) : symProp;
   // Send shows when the portfolio says the asset can be sent, so this
   // screen and the Send screen can never disagree about whether it is
   // possible. Non-Lithic rows are always sendable from here, as before.
@@ -12562,11 +12570,11 @@ function App() {
                    `nativeTarget` telling it which row to show and adding the
                    one line naming what kind of token it is. */
                 <TokenDetailScreen
-                  sym="LAX"
+                  sym={lithicTokenByTarget(detailNative)?.symbol ?? 'LAX'}
                   nativeTarget={detailNative}
                   goBack={() => setDetailNative(undefined)}
                   onSend={() => { setSeedNativeTarget(detailNative); setDetailNative(undefined); setScreen('send'); }}
-                  onReceive={(chainId) => { setSeedSym('LAX'); setSeedChainId(chainId ?? null); setDetailNative(undefined); setScreen('receive'); }}
+                  onReceive={(chainId) => { setSeedSym(lithicTokenByTarget(detailNative)?.symbol ?? 'LAX'); setSeedChainId(chainId ?? null); setDetailNative(undefined); setScreen('receive'); }}
                   onSwap={() => { setDetailNative(undefined); setScreen('swap'); }}
                 />
               )}

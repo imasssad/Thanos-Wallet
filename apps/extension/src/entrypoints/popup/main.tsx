@@ -36,7 +36,7 @@ import {
   usePortfolio, PortfolioContext, usePortfolioCtx, formatUsd, type DisplayTx,
 } from './portfolio';
 import { WalletSeedContext, useWalletSeed, resolveRecipient, sendAsset } from './send';
-import { byLargestAmount, describeQuoteFailure, describePartialFailure, LITHIC_ASSET_NOTE } from '@thanos/sdk-core';
+import { byLargestAmount, describeQuoteFailure, describePartialFailure, LITHIC_ASSET_NOTE, lithicTokenByTarget } from '@thanos/sdk-core';
 import { refreshSwapProviders } from '../../lib/swap-providers';
 import { TokenAvatar } from './TokenAvatar';
 import { CoinSelect } from './CoinSelect';
@@ -3986,7 +3986,7 @@ function tdPrice(nUsd: number): string {
  *  the same price, the same chart and the same rows, and the only thing
  *  said about it that is not said about ETH is the one line naming what it
  *  is. Pass `nativeTarget` to open it on a Lithic row. */
-function TokenDetailModal({ sym, chainId, nativeTarget, onClose, onSend, onReceive }: {
+function TokenDetailModal({ sym: symProp, chainId, nativeTarget, onClose, onSend, onReceive }: {
   sym: string; chainId?: number; nativeTarget?: string;
   onClose: () => void; onSend: () => void; onReceive: () => void;
 }) {
@@ -3998,9 +3998,17 @@ function TokenDetailModal({ sym, chainId, nativeTarget, onClose, onSend, onRecei
   const coin = nativeTarget != null
     ? coins.find(c => c.nativeTarget === nativeTarget)
     : chainId != null
-      ? coins.find(c => !c.nativeTarget && c.sym.toLowerCase() === sym.toLowerCase() && c.chainId === chainId)
-      : coins.find(c => !c.nativeTarget && c.sym.toLowerCase() === sym.toLowerCase());
+      ? coins.find(c => !c.nativeTarget && c.sym.toLowerCase() === symProp.toLowerCase() && c.chainId === chainId)
+      : coins.find(c => !c.nativeTarget && c.sym.toLowerCase() === symProp.toLowerCase());
   const lithic = nativeTarget != null;
+  // The symbol comes from the row this screen actually resolved, never from
+  // the caller: a Lithic screen is opened by native target, and the symbol
+  // passed alongside it used to be the literal 'LAX' — correct only while LAX
+  // was the only Lithic token. DGN then opened a screen titled "Degens (LAX)"
+  // with LAX's mark, LAX's chart and LAX's market rows. Deriving it here means
+  // the title, the balance line, the history and market lookups and the
+  // activity filter all name one asset, whatever the caller passed.
+  const sym = lithic ? (coin?.sym ?? symProp) : symProp;
   // Send shows when the portfolio says the asset can be sent, so this
   // screen and the Send screen can never disagree about whether it is
   // possible. Non-Lithic rows are always sendable from here, as before.
@@ -6873,11 +6881,11 @@ function App() {
           what kind of token it is. */}
       {detailNative && (
         <TokenDetailModal
-          sym="LAX"
+          sym={lithicTokenByTarget(detailNative)?.symbol ?? 'LAX'}
           nativeTarget={detailNative}
           onClose={() => setDetailNative(undefined)}
           onSend={() => { setSeedNativeTarget(detailNative); setDetailNative(undefined); setModal('send'); }}
-          onReceive={() => { setSeedSym('LAX'); setDetailNative(undefined); setModal('receive'); }}
+          onReceive={() => { setSeedSym(lithicTokenByTarget(detailNative)?.symbol ?? 'LAX'); setDetailNative(undefined); setModal('receive'); }}
         />
       )}
       {detailSym && (

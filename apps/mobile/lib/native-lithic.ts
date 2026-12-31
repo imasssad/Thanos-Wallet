@@ -153,6 +153,22 @@ export function findLithicToken(chainId: number, nativeTarget: string): LithicTo
   return KNOWN_LITHIC_TOKENS.find((t) => t.chainId === chainId && t.nativeTarget.toLowerCase() === want) ?? null;
 }
 
+/** The Lithic token at `nativeTarget`, whichever chain ships it.
+ *
+ *  For the screens that hold a native target and nothing else — a tapped
+ *  asset row opening its detail view. Those used to name LAX literally,
+ *  which was true while LAX was the only Lithic token and became a
+ *  mislabelled screen the moment DGN arrived: the row resolved to Degens
+ *  while the symbol beside it still read LAX.
+ *
+ *  Targets are unique across the registry, so the chain is not needed to
+ *  identify one; use findLithicToken where the chain IS known, so a target
+ *  reused on another chain can never resolve to the wrong one. */
+export function lithicTokenByTarget(nativeTarget: string): LithicToken | null {
+  const want = nativeTarget.toLowerCase();
+  return KNOWN_LITHIC_TOKENS.find((t) => t.nativeTarget.toLowerCase() === want) ?? null;
+}
+
 /* ── LVAL v1 ─────────────────────────────────────────────────────────── */
 
 export type LvalType = 'u64' | 'u256' | 'bool' | 'address' | 'bytes32' | 'string';
@@ -357,15 +373,52 @@ const READ_METHODS = new Set([
 const PROBE_FROM = '0x0000000000000000000000000000000000000001';
 const QUANTITY = /^0x(?:0|[1-9a-f][0-9a-f]*)$/;
 
+/** A transient failure is worth trying again; a deterministic one is not.
+ *
+ *  Reading one Lithic balance costs six RPC calls (chain id, block number,
+ *  then name/symbol/decimals/balance_of), so on a phone changing cell or a
+ *  node restarting, a single dropped request used to lose the whole row —
+ *  the asset screen then said "Couldn't read the balance: Network request
+ *  failed" while the holder's balance was fine.
+ *
+ *  Retried: the fetch itself rejecting (offline, DNS, connection reset, and
+ *  React Native's "Network request failed"), the per-attempt timeout, and
+ *  the HTTP statuses that mean "not now" — 429 and 5xx.
+ *
+ *  NOT retried, because the answer would not change: an RPC-level error
+ *  (`j.error`), a malformed or mismatched response, a bad URL, or any other
+ *  4xx. Nor is a metadata mismatch, which is a safety assertion, not a
+ *  network fault — repeating it would only delay a real signal. */
+const RETRY_BACKOFF_MS = [250, 750] as const;
+
+function isTransientRpcFailure(e: unknown): boolean {
+  if (e instanceof RetryableHttpStatus) return true;
+  // A rejected fetch: TypeError in browsers and RN, DOMException on abort.
+  // Matched by shape rather than message, which differs across runtimes.
+  if (e instanceof Error && (e.name === 'AbortError' || e.name === 'TypeError')) return true;
+  return false;
+}
+
+/** Thrown for an HTTP status worth retrying, so the classifier above can tell
+ *  it from `need()`'s plain Error without parsing a message. */
+class RetryableHttpStatus extends Error {
+  constructor(readonly status: number) {
+    super(`RPC HTTP ${status}`);
+    this.name = 'RetryableHttpStatus';
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 function rpcClient({ rpcUrl, fetchImpl, timeoutMs = 15_000 }: NativeReadOptions) {
   const url = new URL(rpcUrl);
   need((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password, 'Invalid RPC URL');
   const send = fetchImpl ?? (globalThis.fetch as unknown as NativeFetch);
   let nextId = 0;
-  // Most of these methods answer with a hex string; eth_getLogs answers with
-  // an array, so the result type is the caller's to name.
-  return async function rpc<T = string>(method: string, params: unknown[] = []): Promise<T> {
-    need(READ_METHODS.has(method), 'Read-only methods only');
+  /** One try. The retry policy lives in the function returned below. */
+  const attempt = async <T>(method: string, params: unknown[]): Promise<T> => {
+    // A fresh id per ATTEMPT, not per call: a retry must not accept a late
+    // answer to the request that was abandoned.
     const requestId = ++nextId;
     // AbortController rather than AbortSignal.timeout — Hermes (mobile) lacks it.
     const abort = new AbortController();
@@ -377,6 +430,7 @@ function rpcClient({ rpcUrl, fetchImpl, timeoutMs = 15_000 }: NativeReadOptions)
         body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params }),
         signal: abort.signal,
       });
+      if (!r.ok && (r.status === 429 || r.status >= 500)) throw new RetryableHttpStatus(r.status);
       need(r.ok, `RPC HTTP ${r.status}`);
       const j = (await r.json()) as { jsonrpc?: string; id?: number; result?: unknown; error?: unknown };
       need(j && j.jsonrpc === '2.0' && j.id === requestId, 'RPC response id/version differs');
@@ -394,6 +448,20 @@ function rpcClient({ rpcUrl, fetchImpl, timeoutMs = 15_000 }: NativeReadOptions)
       return j.result as T;
     } finally {
       clearTimeout(timer);
+    }
+  };
+
+  // Most of these methods answer with a hex string; eth_getLogs answers with
+  // an array, so the result type is the caller's to name.
+  return async function rpc<T = string>(method: string, params: unknown[] = []): Promise<T> {
+    need(READ_METHODS.has(method), 'Read-only methods only');
+    for (let i = 0; ; i++) {
+      try {
+        return await attempt<T>(method, params);
+      } catch (e) {
+        if (i >= RETRY_BACKOFF_MS.length || !isTransientRpcFailure(e)) throw e;
+        await sleep(RETRY_BACKOFF_MS[i]);
+      }
     }
   };
 }
