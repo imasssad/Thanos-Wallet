@@ -878,7 +878,7 @@ async function readLithicAssets(address: string): Promise<DisplayAsset[]> {
     ?? custom.customChains().find((c) => c.chainId === token.chainId)?.rpcUrl
     ?? null;
   const tokens: Array<import('./lib/native-lithic').LithicToken> =
-    [lithic.MAINNET_LAX].filter((t) => !!rpcFor(t));
+    lithic.KNOWN_LITHIC_TOKENS.filter((t) => !!rpcFor(t));
   const reads = await Promise.all(tokens.map(async (token): Promise<DisplayAsset> => {
     const row: DisplayAsset = {
       sym: token.symbol, name: token.name, chainId: token.chainId,

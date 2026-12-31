@@ -14,7 +14,7 @@
  */
 import { createContext, useContext, useEffect, useState } from 'react';
 import {
-  MAINNET_LAX, canSendLithic, fetchEcosystemPrices, formatFiat, formatNativeAmount,
+  KNOWN_LITHIC_TOKENS, canSendLithic, fetchEcosystemPrices, formatFiat, formatNativeAmount,
   lithicNetworkLabel, readLithicBalance, type LithicToken,
 } from '@thanos/sdk-core';
 
@@ -210,7 +210,10 @@ function lithicRpcUrl(token: LithicToken): string | null {
 async function readLithicCoins(
   address: string, prices: Record<string, number>,
 ): Promise<DisplayCoin[]> {
-  const tokens: LithicToken[] = [MAINNET_LAX].filter((t) => !!lithicRpcUrl(t));
+  // Every Lithic token the wallet ships, not a hand-written list: this read used to
+  // name MAINNET_LAX alone, so DGN — added to the registry beside it — would have been
+  // read by nothing and shown as a balance the holder does not have.
+  const tokens: LithicToken[] = KNOWN_LITHIC_TOKENS.filter((t) => !!lithicRpcUrl(t));
   const reads = await Promise.allSettled(tokens.map(async (token) => {
     const rpcUrl = lithicRpcUrl(token)!;
     // Lithic LAX is the same asset as LAX anywhere else, so it takes the

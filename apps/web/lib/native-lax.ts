@@ -16,7 +16,7 @@
  */
 import { useEffect, useState } from 'react';
 import {
-  MAINNET_LAX,
+  KNOWN_LITHIC_TOKENS,
   formatNativeAmount,
   lithicNetworkLabel,
   readLithicBalance,
@@ -44,7 +44,10 @@ export function useLithicTokens(evmAddress?: string): NativeLaxState[] {
   const [state, setState] = useState<NativeLaxState[]>([]);
   useEffect(() => {
     if (!evmAddress) { setState([]); return; }
-    const tokens: LithicToken[] = [MAINNET_LAX].filter((t) => !!rpcFor(t));
+  // Every Lithic token the wallet ships, not a hand-written list: this read used to
+    // name MAINNET_LAX alone, so DGN — added to the registry beside it — would have been
+    // read by nothing and shown as a balance the holder does not have.
+    const tokens: LithicToken[] = KNOWN_LITHIC_TOKENS.filter((t) => !!rpcFor(t));
     let cancel = false;
     void Promise.all(tokens.map(async (token): Promise<NativeLaxState> => {
       const label = lithicNetworkLabel(token);

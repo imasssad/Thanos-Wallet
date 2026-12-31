@@ -22,6 +22,7 @@ import {
   LITHIC_FT_SIGNATURES,
   LITHIC_LOG_TOPIC,
   LITHO_MAINNET_CHAIN_ID,
+  MAINNET_DGN,
   MAINNET_LAX,
   MAKALU_CHAIN_ID,
   NATIVE_LITHIC_GATEWAY,
@@ -85,11 +86,17 @@ const UNSHIPPED_MAKALU_LAX = {
 } as const;
 
 describe('known tokens', () => {
-  it('ships mainnet LAX at the documented address, and nothing on Makalu', () => {
+  it('ships mainnet LAX and DGN at their documented addresses, and nothing on Makalu', () => {
     expect(MAINNET_LAX.nativeTarget).toBe('0x29147bEbb1C49C3a54aA464137611FE708886df3');
     expect(MAINNET_LAX.chainId).toBe(LITHO_MAINNET_CHAIN_ID);
     expect(MAINNET_LAX.decimals).toBe(18);
-    expect(knownLithicTokens(LITHO_MAINNET_CHAIN_ID)).toEqual([MAINNET_LAX]);
+    expect(knownLithicTokens(LITHO_MAINNET_CHAIN_ID)).toEqual([MAINNET_LAX, MAINNET_DGN]);
+    expect(MAINNET_DGN.nativeTarget).toBe('0x4fD298618fBb1f58Ce80C5CaF2A0CD38F242bE46');
+    expect(MAINNET_DGN.decimals).toBe(18);
+    // Resolution is by target, and case must not decide it: the list spells both in
+    // checksum form while callers hand over whatever the chain or a URL gave them.
+    expect(findLithicToken(LITHO_MAINNET_CHAIN_ID, MAINNET_DGN.nativeTarget.toLowerCase())).toBe(MAINNET_DGN);
+    expect(findLithicToken(LITHO_MAINNET_CHAIN_ID, MAINNET_DGN.nativeTarget)).toBe(MAINNET_DGN);
     expect(findLithicToken(LITHO_MAINNET_CHAIN_ID, MAINNET_LAX.nativeTarget.toLowerCase())).toBe(MAINNET_LAX);
     // The Makalu LAX is gone: not on its own chain, and never resolvable on
     // mainnet either — same symbol, different asset, never keyed by symbol.
@@ -376,7 +383,9 @@ describe('history', () => {
       }) as never,
     });
     expect(rows).toEqual([]);
-    expect(failed).toEqual(['LAX on Lithosphere']);
+    // Both shipped tokens are named: a reader that fell back to silence for DGN would
+    // leave a holder believing an empty history meant an empty balance.
+    expect(failed).toEqual(['LAX on Lithosphere', 'DGN on Lithosphere']);
   });
 
   it('asks for no block times unless told to', async () => {

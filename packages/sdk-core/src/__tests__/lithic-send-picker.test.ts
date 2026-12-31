@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  MAINNET_DGN,
   MAINNET_LAX, MAKALU_CHAIN_ID, lithicCoinId, lithicCoinLabel, lithicTokenForCoinId,
   sendableLithicTokens, isLithicCoinId,
 } from '../clients/native-lithic';
@@ -11,10 +12,11 @@ import {
  * wrong "LAX" would send real money to a different asset.
  */
 describe('choosing a Lithic asset in a send picker', () => {
-  it('offers mainnet LAX and nothing on the testnet', () => {
+  it('offers both mainnet Lithic tokens and nothing on the testnet', () => {
     const main = sendableLithicTokens(MAINNET_LAX.chainId);
-    expect(main.map((t) => t.symbol)).toEqual(['LAX']);
+    expect(main.map((t) => t.symbol)).toEqual(['LAX', 'DGN']);
     expect(main[0].nativeTarget).toBe(MAINNET_LAX.nativeTarget);
+    expect(main[1].nativeTarget).toBe(MAINNET_DGN.nativeTarget);
     // Makalu carries no Lithic token at all (the testnet LAX was removed,
     // 2026-12-04), so the picker has nothing to offer there.
     expect(sendableLithicTokens(MAKALU_CHAIN_ID)).toEqual([]);
@@ -26,6 +28,11 @@ describe('choosing a Lithic asset in a send picker', () => {
     const id = lithicCoinId('LAX');
     expect(isLithicCoinId(id)).toBe(true);
     expect(lithicTokenForCoinId(MAINNET_LAX.chainId, id)).toBe(MAINNET_LAX);
+    // With two tokens the ids have to tell them apart: picking DGN and being handed
+    // LAX's target would send someone else's asset to the chosen address.
+    const dgn = lithicCoinId('DGN');
+    expect(dgn).not.toBe(id);
+    expect(lithicTokenForCoinId(MAINNET_DGN.chainId, dgn)).toBe(MAINNET_DGN);
     expect(lithicCoinLabel(id)).toBe('LAX · Lithic');
   });
 
@@ -44,6 +51,6 @@ describe('choosing a Lithic asset in a send picker', () => {
     expect(sendableLithicTokens(MAINNET_LAX.chainId, '0')).toEqual([]);
     expect(lithicTokenForCoinId(MAINNET_LAX.chainId, lithicCoinId('LAX'), 'false')).toBeNull();
     // Unset means on, which is what every client ships today.
-    expect(sendableLithicTokens(MAINNET_LAX.chainId, undefined)).toHaveLength(1);
+    expect(sendableLithicTokens(MAINNET_LAX.chainId, undefined)).toHaveLength(2);
   });
 });

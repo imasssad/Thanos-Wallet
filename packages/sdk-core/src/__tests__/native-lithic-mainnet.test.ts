@@ -20,6 +20,7 @@ import {
   encodeLval,
   encodeNativeCall,
   encodeNativeTransfer,
+  MAINNET_DGN,
   nativeLithicTokensFor,
   prepareNativeTransfer,
   type LvalInput,
@@ -59,10 +60,14 @@ const UNSHIPPED_MAKALU_LAX = {
 } as const;
 
 describe('mainnet native LAX', () => {
-  it('is the only Lithic token the wallet ships, keyed by chain and target', () => {
+  it('ships beside DGN on mainnet, each keyed by chain and target', () => {
     expect(NATIVE_LAX_MAINNET.chainId).toBe(9005);
     expect(NATIVE_LAX_MAINNET.nativeTarget).not.toBe(UNSHIPPED_MAKALU_LAX.nativeTarget);
-    expect(nativeLithicTokensFor(LITHO_MAINNET_CHAIN_ID)).toEqual([NATIVE_LAX_MAINNET]);
+    // Two now, and keyed by TARGET rather than symbol: that is what stops the EVM LAX on
+    // Ethereum, or anything else borrowing a symbol, from resolving to a Lithic reader.
+    expect(nativeLithicTokensFor(LITHO_MAINNET_CHAIN_ID)).toEqual([NATIVE_LAX_MAINNET, MAINNET_DGN]);
+    expect(MAINNET_DGN.nativeTarget).not.toBe(NATIVE_LAX_MAINNET.nativeTarget);
+    expect(MAINNET_DGN).toMatchObject({ kind: 'LITHIC_FT', chainId: 9005, symbol: 'DGN', decimals: 18 });
     // Makalu's LAX was removed: the testnet carries no Lithic token now.
     expect(nativeLithicTokensFor(MAKALU_CHAIN_ID)).toEqual([]);
     expect(nativeLithicTokensFor(1)).toEqual([]);

@@ -107,8 +107,40 @@ export const MAINNET_LAX = {
   transferEnabled: true,
 } as const;
 
+/** DGN on LITHO mainnet — the second Lithic token, and the reason this is a
+ *  list rather than a constant.
+ *
+ *  LithoScan types it LEP100, exactly as it types every ordinary ERC-20 it
+ *  carries, and that typing is wrong for the wallet's purposes: there is no
+ *  EVM code at the address, so the ERC-20 reader finds nothing and the token
+ *  reads as an EOA holding nothing. Its `runtime` field is the discriminator
+ *  — out of the 66 tokens the explorer lists on this chain exactly two say
+ *  `lithic`, LAX and DGN, while WLITHO (a genuine ERC-20) says `evm`.
+ *
+ *  Verified through the gateway on 2026-12-30, not inferred from the explorer:
+ *  name, symbol, decimals, total_supply and balance_of all answered with their
+ *  documented types (litho-vault run 52747455228, which fails an entry that
+ *  does not). The values below are what the gateway returned.
+ *
+ *  Sends are enabled because the transport is a property of the GATEWAY, not
+ *  of the token: the same address, selector and LVAL encoding move both, and
+ *  the chain records transfers of DGN already. A token the gateway refuses
+ *  still fails the pre-send check rather than silently going astray. */
+export const MAINNET_DGN = {
+  kind: 'LITHIC_FT',
+  chainId: LITHO_MAINNET_CHAIN_ID,
+  executionProfile: 'lithovm-native-mainnet',
+  nativeTarget: '0x4fD298618fBb1f58Ce80C5CaF2A0CD38F242bE46',
+  gateway: NATIVE_LITHIC_GATEWAY,
+  name: 'Degens',
+  symbol: 'DGN',
+  decimals: 18,
+  balanceTransport: 'gateway-eth-call-lval-v1',
+  transferEnabled: true,
+} as const;
+
 /** Every Lithic token the wallet ships with, by chain. */
-export const KNOWN_LITHIC_TOKENS: readonly LithicToken[] = [MAINNET_LAX];
+export const KNOWN_LITHIC_TOKENS: readonly LithicToken[] = [MAINNET_LAX, MAINNET_DGN];
 
 export function knownLithicTokens(chainId: number): LithicToken[] {
   return KNOWN_LITHIC_TOKENS.filter((t) => t.chainId === chainId);
