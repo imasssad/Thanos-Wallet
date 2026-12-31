@@ -337,11 +337,15 @@ export function WalletsPanel({
 
         {/* "+ Add account" under every recovery-phrase wallet: its next
             derived account, opened. A private key has just the one. */}
-        {!pk && info && info.count < MAX_ACCOUNTS && (
+        {!pk && info && (info.count < MAX_ACCOUNTS ? (
           <button type="button" className={s.addAcct} onClick={() => onAddAccount(w.id)} disabled={busy} aria-label={`Add an account to ${w.name}`}>
             <Plus size={16} strokeWidth={2.6}/> Add account
           </button>
-        )}
+        ) : (
+          /* At the cap the control used to disappear with nothing in its
+             place, which read as a bug. Say why, as the wallet limit does. */
+          <p className={s.acctFull} role="status">A wallet holds up to {MAX_ACCOUNTS} accounts.</p>
+        ))}
       </div>
     );
   };

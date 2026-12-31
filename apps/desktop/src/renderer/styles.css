@@ -1714,6 +1714,11 @@ textarea.settings-select { background-image: none; padding-right: 12px; cursor: 
 }
 .wp-add-account:hover:not(:disabled) { background: var(--bg-hover); }
 .wp-add-account:disabled { opacity: 0.5; cursor: not-allowed; }
+/* Stands where .wp-add-account does once the wallet is at MAX_ACCOUNTS. */
+.wp-accounts-full {
+  padding: 10px 0 10px 22px; border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted); font-size: 12px; line-height: 1.4;
+}
 .wp-menu-anchor { position: relative; flex-shrink: 0; }
 .wp-popover {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; min-width: 168px;

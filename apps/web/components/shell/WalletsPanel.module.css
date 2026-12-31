@@ -236,6 +236,11 @@
 }
 .addAcct:hover:not(:disabled) { background: var(--bg-hover); }
 .addAcct:disabled { opacity: 0.5; cursor: default; }
+/* Stands where .addAcct does once the wallet is at MAX_ACCOUNTS. */
+.acctFull {
+  margin: 0; padding: 12px 20px; border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary); font-size: 12.5px; line-height: 1.4;
+}
 
 /* ── Footer: + Add wallet ────────────────────────────────────── */
 .foot {

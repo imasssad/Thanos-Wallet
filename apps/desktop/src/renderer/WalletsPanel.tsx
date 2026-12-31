@@ -298,11 +298,15 @@ export function WalletsPanel(p: WalletsPanelProps) {
 
         {/* "+ Add account" under every recovery-phrase wallet: the next
             derived account of THIS wallet, opened. A private key has one. */}
-        {!pk && info.count < MAX_ACCOUNTS && (
+        {!pk && (info.count < MAX_ACCOUNTS ? (
           <button type="button" className="wp-add-account" disabled={p.busy} onClick={() => p.onAddAccount(w.id)}>
             {Glyph.plus} Add account
           </button>
-        )}
+        ) : (
+          /* At the cap the control used to disappear with nothing in its
+             place, which read as a bug. Say why, as the wallet limit does. */
+          <div className="wp-accounts-full" role="status">A wallet holds up to {MAX_ACCOUNTS} accounts.</div>
+        ))}
       </div>
     );
   };
