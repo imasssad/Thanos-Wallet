@@ -68,12 +68,32 @@ jobs:
       - name: Install deps
         run: npm ci
 
+      # Checked BEFORE the build, not after: `base64 -d` on an unset secret
+      # writes an empty file and exits 0, so a missing secret used to surface
+      # only when --auto-submit reached it — after a full EAS build had already
+      # run ("Cannot parse an empty JSON string", run 52968432496). The keystore
+      # step below has always checked; this one now does too.
       - name: Restore submit credentials from secrets
         if: ${{ github.event_name == 'push' || inputs.submit }}
+        env:
+          ASC_API_KEY_BASE64:          ${{ secrets.ASC_API_KEY_BASE64 }}
+          PLAY_SERVICE_ACCOUNT_BASE64: ${{ secrets.PLAY_SERVICE_ACCOUNT_BASE64 }}
+          PLATFORM:                    ${{ inputs.platform || 'all' }}
         run: |
+          need=""
+          [ "$PLATFORM" = "android" ] || need="$need ASC_API_KEY_BASE64"
+          [ "$PLATFORM" = "ios" ]     || need="$need PLAY_SERVICE_ACCOUNT_BASE64"
+          for v in $need; do
+            [ -n "${!v}" ] || { echo "::error::secret $v is not set, but submit is on"; exit 1; }
+          done
           mkdir -p credentials
-          echo "${{ secrets.ASC_API_KEY_BASE64 }}"          | base64 -d > credentials/asc-api-key.p8
-          echo "${{ secrets.PLAY_SERVICE_ACCOUNT_BASE64 }}" | base64 -d > credentials/play-service-account.json
+          echo "$ASC_API_KEY_BASE64"          | base64 -d > credentials/asc-api-key.p8
+          echo "$PLAY_SERVICE_ACCOUNT_BASE64" | base64 -d > credentials/play-service-account.json
+          # A truncated or non-base64 secret decodes to garbage; catch that too.
+          if [ "$PLATFORM" != "ios" ]; then
+            node -e "JSON.parse(require('fs').readFileSync('credentials/play-service-account.json','utf8'))" \
+              || { echo "::error::PLAY_SERVICE_ACCOUNT_BASE64 did not decode to valid JSON"; exit 1; }
+          fi
 
       # eas.json signs Android with credentialsSource: local, so the upload
       # keystore has to be on this runner — same step as mobile-build.yml.
